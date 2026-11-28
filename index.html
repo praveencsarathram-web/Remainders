@@ -1243,10 +1243,21 @@
     return res;
   }
 
+  // Builds an error that includes Google's reason (e.g. "storage quota
+  // exceeded"), so the status line says why a sync failed.
+  async function driveHttpError(res, what) {
+    let reason = '';
+    try {
+      const body = await res.json();
+      const e = body && body.error;
+      reason = (e && (e.message || (e.errors && e.errors[0] && e.errors[0].reason))) || '';
+    } catch (x) {}
+    return new Error(what + ' (HTTP ' + res.status + (reason ? ': ' + reason : '') + ')');
+  }
   async function findDriveFile() {
     const q = encodeURIComponent(`name='${DRIVE_FILE_NAME}' and trashed=false`);
     const res = await driveFetch(`https://www.googleapis.com/drive/v3/files?q=${q}&spaces=drive&fields=files(id,name,modifiedTime)`);
-    if (!res.ok) throw new Error('Could not search Drive (HTTP ' + res.status + ')');
+    if (!res.ok) throw await driveHttpError(res, 'Could not search Drive');
     const data = await res.json();
     return (data.files && data.files[0]) || null;
   }
@@ -1263,7 +1274,7 @@
       headers: { 'Content-Type': `multipart/related; boundary=${boundary}` },
       body
     });
-    if (!res.ok) throw new Error('Could not create Drive file (HTTP ' + res.status + ')');
+    if (!res.ok) throw await driveHttpError(res, 'Could not create Drive file');
     const data = await res.json();
     return data.id;
   }
@@ -1276,7 +1287,7 @@
       headers: { 'Content-Type': 'application/json' },
       body: content
     });
-    if (!res.ok) throw new Error('Could not update Drive file (HTTP ' + res.status + ')');
+    if (!res.ok) throw await driveHttpError(res, 'Could not update Drive file');
     try { const d = await res.json(); return d.version || null; } catch (e) { return null; }
   }
 
@@ -1284,7 +1295,7 @@
   // changed on Drive?" every few seconds without downloading the whole file.
   async function getRemoteVersion() {
     const res = await driveFetch(`https://www.googleapis.com/drive/v3/files/${driveFileId}?fields=version`);
-    if (!res.ok) throw new Error('Could not check Drive (HTTP ' + res.status + ')');
+    if (!res.ok) throw await driveHttpError(res, 'Could not check Drive');
     const d = await res.json();
     return d.version || null;
   }
@@ -1363,7 +1374,7 @@
 
   async function readDriveFile(fileId) {
     const res = await driveFetch(`https://www.googleapis.com/drive/v3/files/${fileId}?alt=media`);
-    if (!res.ok) throw new Error('Could not read Drive file (HTTP ' + res.status + ')');
+    if (!res.ok) throw await driveHttpError(res, 'Could not read Drive file');
     return res.text();
   }
 
@@ -1396,6 +1407,7 @@
   let lastRemoteVersion = null; // Drive's file version as of our last read/write
   let pushInFlight = false;
   let pushAgain = false;
+  let pushFailing = false; // true while this device's changes can't be uploaded
   async function pushToDrive() {
     if (!accessToken) { ensureConnected(); return; }
     if (pushInFlight) { pushAgain = true; return; }
@@ -1422,10 +1434,12 @@
       markSynced();
       setDriveStatus('synced');
       allSynced = true;
+      pushFailing = false;
       pushRetryAttempt = 0;
       clearTimeout(pushRetryTimer);
     } catch (e) {
       allSynced = false;
+      pushFailing = true;
       setDriveStatus('retrying', e.message || String(e));
       scheduleRetryPush();
     } finally {
@@ -1510,9 +1524,13 @@
     try {
       const v = await getRemoteVersion();
       if (v !== null && v === lastRemoteVersion) {
-        if (!pushTimer) allSynced = true;
-        markSynced();
-        if (driveStatus !== 'synced' && driveStatus !== 'retrying') setDriveStatus('synced');
+        // Nothing new on Drive. Only call this device "synced" if its own
+        // changes have actually been uploaded.
+        if (!pushFailing && !pushTimer) {
+          allSynced = true;
+          markSynced();
+          if (driveStatus !== 'synced') setDriveStatus('synced');
+        }
         return;
       }
       const result = mergeRemote(parseRemote(await readDriveFile(driveFileId)));
@@ -1521,7 +1539,7 @@
       if (result.remoteBehind) {
         pullInFlight = false;
         await pushToDrive();
-      } else {
+      } else if (!pushFailing) {
         allSynced = true;
         markSynced();
         setDriveStatus('synced');
@@ -2344,6 +2362,7 @@
     render();
   }
   function cancelAlarmEdit() {
+    endGroupEdit();
     alarmEditing = false;
     alarmEditFolders = null;
     alarmEditPriority = null;
@@ -2370,6 +2389,7 @@
   }
   function saveAlarmEdit() {
     const id = lockedAlarmId;
+    if (groupEditId && groupEditId === id) snapGroup([id]); // "Previous" can undo the edit
     const titleEl = document.getElementById('alarm-edit-title');
     const timeEl = document.getElementById('alarm-edit-time');
     const r = reminders.find(r => r.id === id);
@@ -2390,6 +2410,7 @@
     liveAlarmEditTitle = null;
     liveAlarmEditTime = null;
     if (lockedAlarmId === id && !alarmQueue.includes(id)) lockedAlarmId = null;
+    endGroupEdit();
     render();
   }
   function deleteFromEdit(id) {
@@ -2742,10 +2763,11 @@
   const groupHold = new Map();    // id → time it may rejoin a group
   let groupUndo = null;           // last group action, for "Previous"
   let groupRegular = false;       // regular popup walking this group's list
+  let groupEditId = null;         // group row being edited (Edit button)
   function setPopupStyle(style) {
     popupStyle = style === 'group' ? 'group' : 'regular';
     try { localStorage.setItem(POPUP_STYLE_KEY, popupStyle); } catch (e) {}
-    groupRegular = false;
+    groupRegular = false; groupEditId = null;
     alarmEditing = false; alarmEditFolders = null;
     render();
   }
@@ -2965,6 +2987,17 @@
         </div>
       </div>`;
   }
+  function editFromGroup(id) {
+    if (!alarmQueue.includes(id)) return;
+    groupEditId = id;
+    lockedAlarmId = id;
+    editFromAlarm(id);
+  }
+  function endGroupEdit() {
+    if (!groupEditId) return;
+    groupEditId = null;
+    lockedAlarmId = null;
+  }
   function undoGroupAction() {
     if (!groupUndo) return;
     const u = groupUndo;
@@ -3066,6 +3099,7 @@
           <span style="flex:0 0 auto; display:flex; flex-direction:column; align-items:center; gap:6px;">
             <button data-group-remove="${r.id}" title="Out of this group (back in 5 min)" aria-label="Out of this group" style="border:none; background:#fde8e8; color:#c62828; border-radius:8px; width:32px; height:30px; font-size:15px; cursor:pointer;">&#10005;</button>
             ${gfNow === 'x' ? `<button data-group-unmark-ask="${r.id}" title="Remove from the ✕ list (rejoins the normal group in 5 min)" style="border:1px solid #1D9E75; background:var(--card); color:#0F6E56; border-radius:8px; padding:3px 6px; font-size:11px; font-weight:600; cursor:pointer; font-family:inherit;">Remove</button>` : ''}
+            <button data-group-edit="${r.id}" title="Edit this reminder" style="border:1px solid var(--line); background:var(--card); color:var(--ink); border-radius:8px; padding:3px 6px; font-size:11px; font-weight:600; cursor:pointer; font-family:inherit; width:100%;">Edit</button>
             <button data-group-delete-ask="${r.id}" title="Delete this reminder (moves to Trash)" aria-label="Delete reminder" style="border:1px solid #f3b4b4; background:var(--card); color:#c62828; border-radius:8px; padding:3px 6px; font-size:11px; font-weight:600; cursor:pointer; font-family:inherit;">Delete</button>
           </span>
         </div>`;
@@ -3102,6 +3136,12 @@
       // Switched to regular: the normal regular popup over the full due
       // list, in priority order. "Back to group" returns to the same group.
       if (groupRegular) return renderAlarm();
+      if (groupEditId) {
+        // Edit screen for one group row; if it was deleted or snoozed
+        // elsewhere meanwhile, just go back to the group.
+        if (alarmEditing && alarmQueue.includes(groupEditId)) { lockedAlarmId = groupEditId; return renderAlarm(); }
+        groupEditId = null; alarmEditing = false; alarmEditFolders = null;
+      }
       return renderGroupAlarm();
     }
     return renderAlarm();
@@ -3257,6 +3297,7 @@
   function popupScrollKey() {
     if (alertsPaused || !document.querySelector('.alarm-overlay')) return null;
     if (folderRun) return 'f:' + folderRun.folder + ':' + (folderRun.ids[0] || '');
+    if (popupStyle === 'group' && !groupRegular && groupEditId) return 'ge:' + groupEditId;
     if (popupStyle === 'group' && !groupRegular) return 'g:' + (groupIds || []).join(',');
     return 'r:' + (lockedAlarmId || '');
   }
@@ -3579,7 +3620,7 @@
     if (!clientId || !appsScriptUrl || !appsScriptSecret) { label = 'Drive sync not set up — tap "Sync"'; cls = ''; }
     else if (!accessToken) { label = 'Drive not connected — tap "Sync"'; cls = ''; }
     else if (driveStatus === 'syncing' || driveStatus === 'connecting') { label = 'Syncing with Drive…'; cls = 'on'; }
-    else if (driveStatus === 'retrying') { label = 'Waiting to sync — retrying automatically'; cls = ''; }
+    else if (driveStatus === 'retrying') { label = 'Can\'t upload to Drive — retrying automatically' + (driveError ? ' (' + escapeHtml(driveError) + ')' : ''); cls = 'err'; }
     else if (driveStatus === 'synced') { label = ''; cls = 'on'; }
     else if (driveStatus === 'error') { label = 'Drive sync error: ' + escapeHtml(driveError); cls = 'err'; }
     else { label = 'Drive connected'; cls = 'on'; }
@@ -4523,6 +4564,7 @@
   delegate('#regular-to-group', () => setPopupStyle('group'));
   delegate('#group-to-regular', () => { groupRegular = true; lockedAlarmId = null; lastAlarmUndo = null; render(); });
   delegate('#group-back-btn', () => { groupRegular = false; alarmEditing = false; alarmEditFolders = null; render(); });
+  delegate('[data-group-edit]', el => editFromGroup(el.dataset.groupEdit));
   delegate('[data-group-tag]', el => groupToggleTag(el.dataset.groupTagId, el.dataset.groupTag));
   // Delete and ↓ on a group row ask "Are you sure?" first.
   delegate('[data-group-delete-ask]', el => deleteFromAlarm(el.dataset.groupDeleteAsk));
