@@ -1813,9 +1813,9 @@
     el.value = isoToLocalInputValue(new Date(base.getTime() + minutes * 60000).toISOString());
   }
   function bumpEditTimeAbsolute(id, hour) { setTimeInputAbsolute('edit-time-' + id, hour); }
-  // Check / uncheck from the main list. Checked before its due time → it
-  // unchecks itself and pops up when that time comes (see checkDue).
-  // Checked after it's due → it stays checked.
+  // Check / uncheck from the main list. A checked reminder unchecks itself
+  // as soon as it is due (see checkDue) — checking an overdue one only
+  // lasts until the next due check, a few seconds.
   function toggleDone(id) {
     const r = reminders.find(r => r.id === id);
     if (!r) return;
@@ -2648,7 +2648,10 @@
     let anyUnchecked = false;
     reminders.forEach(r => {
       if (r.trashed) return;
-      if (r.done && r.when && isDue(r) && parseTime(r.when) > (r.completedAt || 0)) {
+      // Rule: a reminder that is due is never checked. Anything checked
+      // whose time has arrived (even if it was checked after it was due)
+      // unchecks itself and pops up again. Snooze to put it off instead.
+      if (r.done && r.when && isDue(r)) {
         r.done = false;
         r.completedAt = null;
         r.updated = Date.now();
