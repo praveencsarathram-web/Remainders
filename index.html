@@ -48,7 +48,7 @@
      identically either way. */
   .app-shell { display: block; }
   .app-sidebar, .desktop-greeting { display: none; }
-  .dashboard-stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-bottom: 22px; }
+  .dashboard-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 22px; }
   .stat-card {
     background: var(--done-bg); border-radius: 12px; padding: 10px 10px; display: flex; flex-direction: column; gap: 3px;
     border: 2px solid transparent; cursor: pointer; text-align: left; font-family: 'IBM Plex Sans', sans-serif;
@@ -86,7 +86,7 @@
     .header-right-row { justify-content: flex-end; }
     #app-root > .brand-logo { display: none; }
     .desktop-greeting { display: block; font-size: 30px; font-weight: 700; color: var(--ink); margin: 2px 0 6px; }
-    .dashboard-stats { grid-template-columns: repeat(2, 1fr); gap: 14px; margin-bottom: 26px; }
+    .dashboard-stats { grid-template-columns: repeat(3, 1fr); gap: 14px; margin-bottom: 26px; }
     .stat-card { border-radius: 14px; padding: 16px 18px; gap: 4px; }
     .stat-card .stat-label { font-size: 12.5px; }
     .stat-card .stat-value { font-size: 30px; }
@@ -614,8 +614,8 @@
   let pendingPriorityChange = null; // { id, priority }
   let pendingBulkPriority = null; // priority number
   let bulkBarExpanded = false;
-  let desktopNav = 'dashboard'; // dashboard | today | upcoming | trash | settings | folders | changes — only drives the wide-screen sidebar highlight
-  let dueStateFilter = null; // null | 'due' | 'upcoming' — the clickable stat cards
+  let desktopNav = 'dashboard'; // dashboard | today | unchecked | checked | trash | settings | folders | changes — only drives the wide-screen sidebar highlight
+  let dueStateFilter = null; // null | 'due' | 'unchecked' | 'checked' — the clickable stat cards
   let viewingTrash = false;
   let trashSelectMode = false;
   let trashSelectedIds = new Set();
@@ -850,13 +850,6 @@
   function enforceTagRules(rems, folds) {
     let changed = false;
     rems.forEach(r => {
-      // "Checked" no longer exists. Anything still checked (from before the
-      // update, or synced in from a device on the old file) is unchecked.
-      if (r.done) {
-        r.done = false; r.completedAt = null;
-        r.updated = Date.now(); r.version = (r.version || 1) + 1;
-        changed = true;
-      }
       const fl = folderListOf(r.folders);
       const hasP = fl.includes('P') || fl.includes('PP');
       if (!hasP) return;
@@ -1032,7 +1025,7 @@
   function jumpToNow(id) {
     const r = reminders.find(x => x.id === id);
     if (!r || r.trashed) return;
-    if (!matchesFilters(r) || (dueStateFilter === 'due' && !isDue(r)) || (dueStateFilter === 'upcoming' && isDue(r))) {
+    if (!matchesFilters(r) || !passesDueState(r)) {
       searchQuery = ''; showSearchBar = false; priorityFilter = null; dateFilterMode = 'all';
       folderFilterSelection = []; dueStateFilter = null; desktopNav = 'dashboard';
       praveenToggleOn = false; pBothToggleOn = false; ppToggleOn = false;
@@ -1820,6 +1813,19 @@
     el.value = isoToLocalInputValue(new Date(base.getTime() + minutes * 60000).toISOString());
   }
   function bumpEditTimeAbsolute(id, hour) { setTimeInputAbsolute('edit-time-' + id, hour); }
+  // Check / uncheck from the main list. Checked before its due time → it
+  // unchecks itself and pops up when that time comes (see checkDue).
+  // Checked after it's due → it stays checked.
+  function toggleDone(id) {
+    const r = reminders.find(r => r.id === id);
+    if (!r) return;
+    r.done = !r.done;
+    r.completedAt = r.done ? Date.now() : null;
+    r.updated = Date.now(); r.version = (r.version || 1) + 1; logChange(r.id, r.title);
+    if (r.done && lockedAlarmId === id) lockedAlarmId = null;
+    save();
+    render();
+  }
   function toggleViewFolders() {
     viewingFolders = !viewingFolders;
     desktopNav = viewingFolders ? 'folders' : 'dashboard';
@@ -2486,7 +2492,8 @@
       Title: r.title,
       Priority: r.priority || 3,
       Due: r.when ? new Date(r.when).toLocaleString() : 'No time set',
-      Folder: (r.folders && r.folders.length) ? r.folders.join(', ') : 'General'
+      Folder: (r.folders && r.folders.length) ? r.folders.join(', ') : 'General',
+      Status: r.done ? 'Checked' : 'Unchecked'
     }));
     const ws = XLSX.utils.json_to_sheet(rows);
     const wb = XLSX.utils.book_new();
@@ -2532,13 +2539,15 @@
           });
 
 
+          const rawStatus = String(row.Status ?? row.status ?? '').trim().toLowerCase();
+          const done = rawStatus === 'checked' || rawStatus === 'completed';
           reminders.unshift({
             id: 'r' + Date.now() + Math.random().toString(36).slice(2, 7),
             title,
             when: whenISO,
             priority,
-            done: false,
-            completedAt: null,
+            done,
+            completedAt: done ? Date.now() : null,
             suppressedUntil: null,
             trashed: false,
             trashedAt: null,
@@ -3361,17 +3370,9 @@
     const alarmEditTimeField = alarmEditing ? document.getElementById('alarm-edit-time') : null;
     liveAlarmEditTime = alarmEditTimeField ? alarmEditTimeField.value : null;
 
-    // "Checked" no longer exists (every reminder is kept unchecked), so
-    // there is only one list.
-    let active;
-    const done = [];
-    if (dueStateFilter === 'due') {
-      active = sortList(reminders.filter(r => !r.done && matchesFilters(r) && isDue(r)));
-    } else if (dueStateFilter === 'upcoming') {
-      active = sortList(reminders.filter(r => !r.done && matchesFilters(r) && !isDue(r)));
-    } else {
-      active = sortList(reminders.filter(r => !r.done && matchesFilters(r)));
-    }
+    // Unchecked reminders first; checked ones in their own section below.
+    let active = sortList(reminders.filter(r => !r.done && matchesFilters(r) && passesDueState(r)));
+    let done = sortList(reminders.filter(r => r.done && matchesFilters(r) && passesDueState(r)));
     // While any reminder is selected, keep cards where they are on screen —
     // a change (tag, priority, snooze) would otherwise re-sort the list and
     // make cards jump under your finger. The normal sort returns once the
@@ -3387,7 +3388,7 @@
           return pos.get(a.id) - pos.get(b.id);
         });
       };
-      active = keep(active);
+      active = keep(active); done = keep(done);
     } else {
       frozenOrder = null;
       lastShownOrder = active.concat(done).map(r => r.id);
@@ -3560,7 +3561,8 @@
     viewingFolders = (view === 'folders');
     if (view === 'dashboard') { dateFilterMode = 'all'; priorityFilter = null; searchQuery = ''; showSettings = false; dueStateFilter = null; }
     else if (view === 'today') { dateFilterMode = 'today'; showSettings = false; dueStateFilter = null; }
-    else if (view === 'upcoming') { dateFilterMode = 'all'; showSettings = false; dueStateFilter = 'upcoming'; }
+    else if (view === 'unchecked') { dateFilterMode = 'all'; showSettings = false; dueStateFilter = 'unchecked'; }
+    else if (view === 'checked') { dateFilterMode = 'all'; showSettings = false; dueStateFilter = 'checked'; }
     else if (view === 'trash') { showSettings = false; selectMode = false; trashSelectMode = false; trashSelectedIds.clear(); }
     else if (view === 'folders') { showSettings = false; selectMode = false; newFolderError = ''; }
     else if (view === 'settings') { showSettings = true; }
@@ -3569,12 +3571,14 @@
 
   function renderSidebar() {
     const dueTodayCount = reminders.filter(r => !r.done && !r.trashed && isDue(r)).length;
-    const upcomingCount = reminders.filter(r => !r.done && !r.trashed && !isDue(r)).length;
+    const uncheckedCount = reminders.filter(r => !r.done && !r.trashed).length;
+    const checkedCount = reminders.filter(r => r.done && !r.trashed).length;
     const trashCount = reminders.filter(r => r.trashed).length;
     const navItems = [
       { key: 'dashboard', label: 'Dashboard' },
       { key: 'today', label: 'Today' },
-      { key: 'upcoming', label: 'Upcoming' },
+      { key: 'unchecked', label: 'Unchecked' },
+      { key: 'checked', label: 'Checked' },
       { key: 'trash', label: `Trash${trashCount ? ` (${trashCount})` : ''}` },
       { key: 'settings', label: 'Settings' },
       { key: 'folders', label: 'Folders' }
@@ -3584,20 +3588,29 @@
       ${navItems.map(item => `<button class="sidebar-nav-btn ${desktopNav === item.key ? 'active' : ''}" data-desktop-nav="${item.key}">${item.label}</button>`).join('')}
       <button class="sidebar-nav-btn ${praveenToggleOn ? 'active' : ''}" id="sidebar-praveen-toggle"${praveenToggleOn ? ' style="background:#FFE600; color:#000000;"' : ''}>Praveen</button>
       <div style="margin-top:auto; padding:14px 6px 0; font-family:'IBM Plex Sans',sans-serif; font-size:11px; color:var(--muted);">
-        Due: ${dueTodayCount} · Not due: ${upcomingCount}
+        Due: ${dueTodayCount} · Unchecked: ${uncheckedCount} · Checked: ${checkedCount}
       </div>
     `;
   }
 
   function renderDashboardStats() {
-    const dueTodayCount = reminders.filter(r => !r.done && matchesFilters(r) && isDue(r)).length;
-    const notDueCount = reminders.filter(r => !r.done && matchesFilters(r) && !isDue(r)).length;
+    const dueCount = reminders.filter(r => !r.done && matchesFilters(r) && isDue(r)).length;
+    const uncheckedCount = reminders.filter(r => !r.done && matchesFilters(r)).length;
+    const checkedCount = reminders.filter(r => r.done && matchesFilters(r)).length;
     return `
       <div class="dashboard-stats">
-        <button class="stat-card stat-due ${dueStateFilter === 'due' ? 'stat-active' : ''}" data-stat-filter="due"><span class="stat-label">DUE</span><span class="stat-value">${dueTodayCount}</span></button>
-        <button class="stat-card stat-upcoming ${dueStateFilter === 'upcoming' ? 'stat-active' : ''}" data-stat-filter="upcoming"><span class="stat-label">NOT DUE</span><span class="stat-value">${notDueCount}</span></button>
+        <button class="stat-card stat-due ${dueStateFilter === 'due' ? 'stat-active' : ''}" data-stat-filter="due"><span class="stat-label">DUE</span><span class="stat-value">${dueCount}</span></button>
+        <button class="stat-card stat-upcoming ${dueStateFilter === 'unchecked' ? 'stat-active' : ''}" data-stat-filter="unchecked"><span class="stat-label">UNCHECKED</span><span class="stat-value">${uncheckedCount}</span></button>
+        <button class="stat-card stat-checked ${dueStateFilter === 'checked' ? 'stat-active' : ''}" data-stat-filter="checked"><span class="stat-label">CHECKED</span><span class="stat-value">${checkedCount}</span></button>
       </div>
     `;
+  }
+  // Which reminders the selected stat card lets through.
+  function passesDueState(r) {
+    if (dueStateFilter === 'due') return !r.done && isDue(r);
+    if (dueStateFilter === 'unchecked') return !r.done;
+    if (dueStateFilter === 'checked') return !!r.done;
+    return true;
   }
 
   let fingerprintCache = { rev: -1, value: '' };
@@ -3687,7 +3700,8 @@
     // with ~25 buttons) is what made the phone slow. "Show more" loads the next batch.
     const total = active.length + done.length;
     if (pendingJumpId) {
-      const idx = active.findIndex(r => r.id === pendingJumpId);
+      let idx = active.findIndex(r => r.id === pendingJumpId);
+      if (idx < 0) { const j = done.findIndex(r => r.id === pendingJumpId); if (j >= 0) idx = active.length + j; }
       if (idx >= listLimit) listLimit = Math.ceil((idx + 1) / LIST_PAGE) * LIST_PAGE;
     }
     const shownActive = active.slice(0, listLimit);
@@ -3695,7 +3709,7 @@
     let html = '';
     if (shownActive.length) html += `<div class="reminder-list">${shownActive.map(renderItem).join('')}</div>`;
     if (shownDone.length) {
-      html += `<div class="reminder-list">${shownDone.map(renderItem).join('')}</div>`;
+      html += `<p class="section-label">Checked &middot; ${done.length}</p><div class="reminder-list">${shownDone.map(renderItem).join('')}</div>`;
     }
     const hidden = total - shownActive.length - shownDone.length;
     if (hidden > 0) {
@@ -3755,10 +3769,12 @@
 
     return `
       <div class="reminder p${priority} ${r.done ? 'done' : ''} ${picked ? 'picked' : ''} ${isNow(r.id) ? 'is-now' : ''}" data-card-id="${r.id}">
-        <div class="select-circle ${picked ? 'checked' : ''}" data-pick="${r.id}" title="${picked ? 'Unselect' : 'Select'}">${checkIcon()}</div>
+        ${selectMode
+          ? `<div class="pick-box ${picked ? 'checked' : ''}" data-pick="${r.id}" title="${picked ? 'Unselect' : 'Select'}">${checkIcon()}</div>`
+          : `<div class="check ${r.done ? 'checked' : ''}" data-check-id="${r.id}" title="${r.done ? 'Uncheck' : 'Check'}">${checkIcon()}</div>`}
         <div class="reminder-body">
-          <p class="reminder-title" style="${reminderTitleStyle(r)}">${escapeHtml(r.title)}${nowTagHtml(r.id)}</p>
-          <div class="reminder-time">${fmtTime(r.when)}${(!r.done && r.when && !due) ? ' <span class="not-due-tag">&middot; upcoming</span>' : ''}</div>
+          <p class="reminder-title" style="${r.done ? '' : reminderTitleStyle(r)}">${escapeHtml(r.title)}${nowTagHtml(r.id)}</p>
+          <div class="reminder-time">${fmtTime(r.when)}${(!r.done && r.when && !due) ? ' <span class="not-due-tag">&middot; upcoming</span>' : ''}${r.done ? ' <span class="not-due-tag">&middot; checked</span>' : ''}</div>
           ${selectMode ? `<div class="reminder-folders">&#128193; ${((r.folders && r.folders.length) ? r.folders : ['General']).map(f => escapeHtml(f)).join(', ')}</div>` : `
           <div class="quick-folder-row">
             <span class="priority-label">Folder</span>
@@ -4538,6 +4554,7 @@
   delegate('[data-bump]', el => (() => { bumpAddTime(parseInt(el.dataset.bump, 10)); markSnoozeSelected(el); })());
   delegate('[data-bump-abs]', el => (() => { bumpAddTimeAbsolute(parseInt(el.dataset.bumpAbs, 10)); markSnoozeSelected(el); })());
   delegate('[data-add-priority]', el => (() => setAddPriority(parsePriorityChoice(el.dataset.p)))());
+  delegate('[data-check-id]', el => toggleDone(el.dataset.checkId));
   delegate('[data-pick]', el => (() => togglePick(el.dataset.pick))());
   delegate('[data-priority-id]', el => (() => requestPriorityChange(el.dataset.priorityId, parsePriorityChoice(el.dataset.p)))());
   delegate('[data-folder-picker-toggle]', el => (() => toggleFolderPickerOpen(el.dataset.folderPickerToggle))());
