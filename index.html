@@ -48,7 +48,7 @@
      identically either way. */
   .app-shell { display: block; }
   .app-sidebar, .desktop-greeting { display: none; }
-  .dashboard-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 22px; }
+  .dashboard-stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-bottom: 22px; }
   .stat-card {
     background: var(--done-bg); border-radius: 12px; padding: 10px 10px; display: flex; flex-direction: column; gap: 3px;
     border: 2px solid transparent; cursor: pointer; text-align: left; font-family: 'IBM Plex Sans', sans-serif;
@@ -86,7 +86,7 @@
     .header-right-row { justify-content: flex-end; }
     #app-root > .brand-logo { display: none; }
     .desktop-greeting { display: block; font-size: 30px; font-weight: 700; color: var(--ink); margin: 2px 0 6px; }
-    .dashboard-stats { grid-template-columns: repeat(3, 1fr); gap: 14px; margin-bottom: 26px; }
+    .dashboard-stats { grid-template-columns: repeat(2, 1fr); gap: 14px; margin-bottom: 26px; }
     .stat-card { border-radius: 14px; padding: 16px 18px; gap: 4px; }
     .stat-card .stat-label { font-size: 12.5px; }
     .stat-card .stat-value { font-size: 30px; }
@@ -514,22 +514,7 @@
   .snooze-grid-alarm { grid-template-columns: repeat(4, 1fr); }
   .snooze-btn { background: var(--paper); border: 1px solid var(--line); border-radius: 8px; padding: 6px 4px; font-size: 11.5px; color: var(--ink); cursor: pointer; font-family: 'IBM Plex Sans', -apple-system, system-ui, sans-serif; }
   .snooze-btn.active { background: var(--ember); color: #ffffff; border-color: var(--ember); }
-  .wa-btn {
-    display: inline-flex; align-items: center; justify-content: center; gap: 4px;
-    background: #25D366; color: #ffffff !important; text-decoration: none; border: none; border-radius: 8px;
-    padding: 6px 10px; font-size: 11.5px; font-weight: 600; cursor: pointer;
-    font-family: 'IBM Plex Sans', -apple-system, system-ui, sans-serif; white-space: nowrap;
-  }
-  .wa-btn:active { background: #1ebe5b; }
   .copy-btn.copied { background: var(--ember) !important; color: #fff !important; }
-  .wa-people-line { font-family: 'IBM Plex Sans', -apple-system, system-ui, sans-serif; font-size: 11.5px; color: var(--ink); margin-top: 4px; }
-  .wa-sent-line { font-family: 'IBM Plex Sans', -apple-system, system-ui, sans-serif; font-size: 11px; color: #1a8f4c; margin-top: 2px; }
-  .wa-choose-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
-  .person-add-row { display: flex; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
-  .person-add-row input {
-    flex: 1 1 140px; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font-size: 13px;
-    font-family: 'IBM Plex Sans', -apple-system, system-ui, sans-serif; color: var(--ink); background: var(--paper);
-  }
   .popup-mode-row { gap: 6px; }
   .popup-mode-label { font-size: 12px; color: var(--muted); font-weight: 600; margin-right: 2px; }
   .popup-mode-btn {
@@ -543,6 +528,23 @@
     padding: 4px 12px; border-radius: 14px; margin-bottom: 10px; background: var(--done-bg); color: var(--ink);
   }
   .popup-mode-badge.praveen { background: #FFE600; color: #000000; }
+  /* NOW: one reminder you're working on right now (purple, used for nothing else) */
+  .now-bar { display:flex; align-items:center; gap:8px; background:#EEEDFE; color:#3C3489; border:1.5px solid #534AB7;
+    border-radius:10px; padding:8px 12px; font-size:13px; margin:0 0 12px; text-align:left; font-family:'IBM Plex Sans', -apple-system, system-ui, sans-serif; }
+  .now-bar.jump { cursor:pointer; }
+  .now-bar .now-when { margin-left:auto; font-size:11px; white-space:nowrap; }
+  .now-bar .now-title { min-width:0; overflow-wrap:anywhere; }
+  .now-btn { border:1.5px solid #534AB7; background:#ffffff; color:#534AB7; border-radius:12px; padding:3px 11px; font-size:12px;
+    font-weight:700; cursor:pointer; font-family:'IBM Plex Sans', -apple-system, system-ui, sans-serif; flex-shrink:0; }
+  .now-btn.on { background:#534AB7; color:#ffffff; }
+  .now-tag { display:inline-block; background:#534AB7; color:#ffffff; font-size:10.5px; font-weight:700; border-radius:6px;
+    padding:1px 6px; margin-left:6px; vertical-align:2px; text-decoration:none; }
+  .reminder.is-now { border-color:#534AB7; border-width:1.5px; }
+  .reminder.now-flash { background:#EEEDFE; }
+  /* Delete confirmations are red so they can't be mistaken for anything else */
+  .alarm-glyph.danger { background:#fde8e8; color:#d32f2f; }
+  .alarm-done-btn.danger { background:#d32f2f !important; }
+  .alarm-done-btn.danger:active { background:#b71c1c !important; }
   .queue-note { font-family: 'IBM Plex Sans', -apple-system, system-ui, sans-serif; font-size: 11px; color: var(--muted); margin-top: 12px; }
 </style>
 </head>
@@ -595,7 +597,6 @@
   let addFolders = ['General'];
   let viewingFolders = false;
   let viewingChangeHistory = false;
-  let topToggleOn = false;
   let praveenToggleOn = false;
   let pBothToggleOn = false; // "P" button: shows reminders tagged with the P pill
   let ppToggleOn = false; // "PP" button: shows reminders tagged with the PP pill
@@ -604,30 +605,17 @@
   let voiceListeningFor = null; // id of the input currently being dictated into, or null
   let speechRecognizer = null;
   let editingFolderName = null;
-  // WhatsApp people
-  let people = []; // [{ id, name, phone, deleted, updated }] — synced with reminders
-  let viewingPeople = false;
-  let editingPersonId = null;
-  let newPersonError = '';
-  let newPersonName = '';
-  let newPersonPhone = '';
-  let editPersonName = '';
-  let editPersonPhone = '';
-  let pendingDeletePersonId = null;
-  let addPeople = [];
-  let liveEditPeople = null;
-  let alarmEditPeople = null;
-  let waChooserFor = null; // reminder id whose "send to which person" list is open
+  // Kept only so old saved contacts stay wiped on every device (see scrubPeople).
+  let people = [];
   let pendingDeleteFolderName = null;
   let showDeleteFolderConfirm = false;
   let showDeleteConfirm = false;
-  let showUncheckConfirm = false;
   let pendingDeleteIds = new Set();
   let pendingPriorityChange = null; // { id, priority }
   let pendingBulkPriority = null; // priority number
   let bulkBarExpanded = false;
-  let desktopNav = 'dashboard'; // dashboard | today | upcoming | checked | trash | settings — only drives the wide-screen sidebar highlight
-  let dueStateFilter = null; // null | 'due' | 'upcoming' | 'unchecked' | 'checked' — the clickable stat cards
+  let desktopNav = 'dashboard'; // dashboard | today | upcoming | trash | settings | folders | changes — only drives the wide-screen sidebar highlight
+  let dueStateFilter = null; // null | 'due' | 'upcoming' — the clickable stat cards
   let viewingTrash = false;
   let trashSelectMode = false;
   let trashSelectedIds = new Set();
@@ -947,12 +935,13 @@
   // (no PP, P or Priority tag), 'x' = only reminders ✕'d out of a group.
   const GROUP_FILTERS = ['all', 'one', 'x'];
   const GROUP_FILTER_LABELS = { all: 'All', one: '1', x: '\u2715' };
-  let settings = { popupMode: 'all', popupModeUpdated: 0, groupFilter: 'all', groupFilterUpdated: 0 };
+  let settings = { popupMode: 'all', popupModeUpdated: 0, groupFilter: 'all', groupFilterUpdated: 0, nowId: null, nowUpdated: 0 };
   function cleanSettings(s) {
     const mode = s && POPUP_MODES.includes(s.popupMode) ? s.popupMode : 'all';
     const gf = s && GROUP_FILTERS.includes(s.groupFilter) ? s.groupFilter : 'all';
     return { popupMode: mode, popupModeUpdated: (s && s.popupModeUpdated) || 0,
-             groupFilter: gf, groupFilterUpdated: (s && s.groupFilterUpdated) || 0 };
+             groupFilter: gf, groupFilterUpdated: (s && s.groupFilterUpdated) || 0,
+             nowId: (s && typeof s.nowId === 'string' && s.nowId) ? s.nowId : null, nowUpdated: (s && s.nowUpdated) || 0 };
   }
   // Newest change wins (each setting on its own), so changing it on one
   // device spreads to the others.
@@ -960,8 +949,10 @@
     const l = cleanSettings(local), r = cleanSettings(remote);
     const pm = r.popupModeUpdated > l.popupModeUpdated ? r : l;
     const gf = r.groupFilterUpdated > l.groupFilterUpdated ? r : l;
+    const nw = r.nowUpdated > l.nowUpdated ? r : l; // latest NOW wins across devices
     return { popupMode: pm.popupMode, popupModeUpdated: pm.popupModeUpdated,
-             groupFilter: gf.groupFilter, groupFilterUpdated: gf.groupFilterUpdated };
+             groupFilter: gf.groupFilter, groupFilterUpdated: gf.groupFilterUpdated,
+             nowId: nw.nowId, nowUpdated: nw.nowUpdated };
   }
   function groupFilterMatches(r) {
     const f = settings.groupFilter || 'all';
@@ -998,6 +989,55 @@
     groupIds = null; groupUndo = null; groupRegular = false; // next group follows the new mode
     save();            // drops anything that no longer qualifies
     checkDue(true);    // adds anything that now qualifies (no beep)
+    render();
+  }
+  /* ---------------- NOW ----------------
+     One reminder at a time is "NOW". Tapping N on another reminder moves
+     NOW to it; tapping N on the NOW reminder clears it. Snoozing keeps
+     NOW; deleting the reminder clears it. Synced, latest one wins. */
+  function nowReminder() {
+    if (!settings.nowId) return null;
+    const r = reminders.find(x => x.id === settings.nowId);
+    return (r && !r.trashed) ? r : null;
+  }
+  function isNow(id) { const r = nowReminder(); return !!r && r.id === id; }
+  function setNow(id) {
+    const clearing = isNow(id);
+    settings = Object.assign(cleanSettings(settings), { nowId: clearing ? null : id, nowUpdated: Date.now() });
+    save();
+    render();
+  }
+  function clearNowIfIn(idSet) {
+    if (settings.nowId && idSet.has(settings.nowId)) {
+      settings = Object.assign(cleanSettings(settings), { nowId: null, nowUpdated: Date.now() });
+    }
+  }
+  function nowTagHtml(id) { return isNow(id) ? '<span class="now-tag">NOW</span>' : ''; }
+  function nowBtnHtml(id, wide) {
+    const on = isNow(id);
+    const label = wide ? (on ? 'N &middot; This is NOW (tap to clear)' : 'N &middot; Set as NOW') : 'N';
+    const style = wide ? ' style="width:100%; padding:7px; margin-bottom:6px; border-radius:8px;"' : '';
+    return `<button type="button" class="now-btn ${on ? 'on' : ''}" data-now-set="${id}" title="${on ? 'Clear NOW' : 'Set as NOW'}"${style}>${label}</button>`;
+  }
+  // The bar shown on the main page, the regular popup and the group popup.
+  function nowBarHtml(jump) {
+    const r = nowReminder();
+    if (!r) return '';
+    const when = r.when ? ((isDue(r) ? 'was due ' : 'due ') + fmtTime(r.when)) : 'no time set';
+    return `<div class="now-bar ${jump ? 'jump' : ''}" ${jump ? `data-now-jump="${r.id}" title="Go to this reminder"` : ''}>
+      <span aria-hidden="true">&#9654;</span><span class="now-title"><b>NOW:</b> ${escapeHtml(r.title)}</span><span class="now-when">${escapeHtml(when)}</span></div>`;
+  }
+  // Main page bar: scroll to the NOW card. If filters hide it, clear them first.
+  let pendingJumpId = null;
+  function jumpToNow(id) {
+    const r = reminders.find(x => x.id === id);
+    if (!r || r.trashed) return;
+    if (!matchesFilters(r) || (dueStateFilter === 'due' && !isDue(r)) || (dueStateFilter === 'upcoming' && isDue(r))) {
+      searchQuery = ''; showSearchBar = false; priorityFilter = null; dateFilterMode = 'all';
+      folderFilterSelection = []; dueStateFilter = null; desktopNav = 'dashboard';
+      praveenToggleOn = false; pBothToggleOn = false; ppToggleOn = false;
+    }
+    pendingJumpId = id;
     render();
   }
   function dataPayload() { return { reminders, folders, changeHistory, people, settings }; }
@@ -1257,7 +1297,7 @@
     const h = hist.map(e => e.id + '|' + e.at).sort().join(',');
     const pp = (ppl || []).map(x => x.id + ':' + (x.updated || 0)).sort().join(',');
     const s = cleanSettings(sett);
-    return r + '#' + f + '#' + h + '#' + pp + '#' + s.popupMode + ':' + s.popupModeUpdated + '#' + s.groupFilter + ':' + s.groupFilterUpdated;
+    return r + '#' + f + '#' + h + '#' + pp + '#' + s.popupMode + ':' + s.popupModeUpdated + '#' + s.groupFilter + ':' + s.groupFilterUpdated + '#' + (s.nowId || '') + ':' + s.nowUpdated;
   }
   // People merge: newest edit wins; deleted people are kept as hidden
   // markers so a deletion on one device spreads instead of coming back.
@@ -1496,7 +1536,7 @@
   /* =========================================================
      REMINDER LOGIC
      ========================================================= */
-  function addReminder(title, when, priority, folderList, personIds) {
+  function addReminder(title, when, priority, folderList) {
     reminders.unshift({
       id: 'r' + Date.now() + Math.random().toString(36).slice(2, 7),
       title: title.trim(),
@@ -1508,7 +1548,6 @@
       trashed: false,
       trashedAt: null,
       folders: (folderList && folderList.length) ? folderList.slice() : ['General'],
-      people: (personIds || []).slice(),
       version: 1,
       created: Date.now(),
       updated: Date.now()
@@ -1522,7 +1561,6 @@
     addFolders = ['General'];
     // Default to 1P = Priority 1 + Priority folder.
     { const res = resolvePriorityChoice('1P', addPriority, addFolders, false); addPriority = res.priority; addFolders = res.folders; }
-    addPeople = [];
     openFolderPicker = null;
     addAnchorTime = new Date().toISOString();
     render();
@@ -1567,7 +1605,7 @@
     const priority = addPriority;
     const folderList = addFolders;
     showAddPopup = false;
-    addReminder(title, when, priority, folderList, addPeople);
+    addReminder(title, when, priority, folderList);
   }
   let changeHistory = []; // persisted locally and synced via Drive, same as reminders/folders
   function logChange(id, title) {
@@ -1720,7 +1758,6 @@
     liveEditTime = null;
     liveEditPriority = r ? (r.priority || 3) : 3;
     liveEditFolders = r ? ((r.folders && r.folders.length) ? r.folders.slice() : ['General']) : ['General'];
-    liveEditPeople = r ? (r.people || []).slice() : [];
     editAnchorTime = (r && r.when) ? r.when : new Date().toISOString();
     render();
   }
@@ -1730,7 +1767,6 @@
     liveEditTime = null;
     liveEditPriority = null;
     liveEditFolders = null;
-    liveEditPeople = null;
     editAnchorTime = null;
     render();
   }
@@ -1747,7 +1783,6 @@
       r.when = whenValue ? new Date(whenValue).toISOString() : null;
       if (liveEditPriority) r.priority = liveEditPriority;
       if (liveEditFolders) r.folders = liveEditFolders;
-      if (liveEditPeople) r.people = liveEditPeople.slice();
       r.suppressedUntil = null;
       r.updated = Date.now(); r.version = (r.version || 1) + 1; logChange(r.id, r.title);
     }
@@ -1756,7 +1791,6 @@
     liveEditTime = null;
     liveEditPriority = null;
     liveEditFolders = null;
-    liveEditPeople = null;
     editAnchorTime = null;
     save();
     render();
@@ -1768,20 +1802,10 @@
     el.value = isoToLocalInputValue(new Date(base.getTime() + minutes * 60000).toISOString());
   }
   function bumpEditTimeAbsolute(id, hour) { setTimeInputAbsolute('edit-time-' + id, hour); }
-  function toggleDone(id) {
-    const r = reminders.find(r => r.id === id);
-    if (r) {
-      r.done = !r.done;
-      r.completedAt = r.done ? Date.now() : null;
-      r.updated = Date.now(); r.version = (r.version || 1) + 1; logChange(r.id, r.title);
-    }
-    save();
-    render();
-  }
   function toggleViewFolders() {
     viewingFolders = !viewingFolders;
     desktopNav = viewingFolders ? 'folders' : 'dashboard';
-    if (viewingFolders) { showSettings = false; selectMode = false; viewingTrash = false; viewingChangeHistory = false; viewingPeople = false; }
+    if (viewingFolders) { showSettings = false; selectMode = false; viewingTrash = false; viewingChangeHistory = false; }
     newFolderError = '';
     newFolderDraft = '';
     editingFolderName = null;
@@ -2114,221 +2138,6 @@
     else fallback();
   }
 
-  /* ---------------- WhatsApp people ---------------- */
-  function normalizePhone(raw) {
-    let d = String(raw || '').replace(/\D/g, '');
-    if (d.startsWith('00')) d = d.slice(2);
-    if (d.length === 8) d = '968' + d; // no country code → Oman
-    return d;
-  }
-  function livePeople() {
-    return people.filter(x => !x.deleted).sort((a, b) => a.name.localeCompare(b.name));
-  }
-  function personById(id) { return people.find(x => x.id === id && !x.deleted) || null; }
-  function linkedPeople(ids) { return (ids || []).map(personById).filter(Boolean); }
-  function waMessage(r, person) {
-    let msg = `Hi ${person.name}, reminder: ${r.title}.`;
-    if (r.when) {
-      const d = new Date(r.when);
-      if (!isNaN(d)) {
-        const day = d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
-        const time = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
-        msg += ` Due ${day}, ${time}.`;
-      }
-    }
-    return msg;
-  }
-  // Phone → wa.me opens the WhatsApp app. Laptop → straight to WhatsApp
-  // Web (wa.me on a laptop tries the Windows app first and can hang).
-  const IS_PHONE = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || !!(navigator.userAgentData && navigator.userAgentData.mobile);
-  function waLink(r, person) {
-    const text = encodeURIComponent(waMessage(r, person));
-    return IS_PHONE
-      ? `https://wa.me/${person.phone}?text=${text}`
-      : `https://web.whatsapp.com/send?phone=${person.phone}&text=${text}`;
-  }
-  function waAnchorHtml(r, person, label) {
-    // On a laptop every send reuses one "WhatsApp" tab instead of opening a new one each time.
-    const target = IS_PHONE ? '_blank' : 'reminders_whatsapp_web';
-    return `<a class="wa-btn" href="${waLink(r, person)}" target="${target}" rel="noopener" data-wa-rid="${r.id}" data-wa-pid="${person.id}">${label}</a>`;
-  }
-  // Button(s) for a card or the due popup. One person → opens the chat
-  // directly; several → a "WhatsApp" button that shows each name.
-  function waButtonHtml(r) {
-    const linked = linkedPeople(r.people);
-    if (!linked.length) return '';
-    if (linked.length === 1) return waAnchorHtml(r, linked[0], 'WhatsApp');
-    return `<button type="button" class="wa-btn" data-wa-chooser="${r.id}">WhatsApp &#9662;</button>`;
-  }
-  function waChooserHtml(r) {
-    const linked = linkedPeople(r.people);
-    if (linked.length < 2 || waChooserFor !== r.id) return '';
-    return `<div class="wa-choose-row">${linked.map(pp => waAnchorHtml(r, pp, escapeHtml(pp.name))).join('')}</div>`;
-  }
-  function waInfoHtml(r) {
-    const linked = linkedPeople(r.people);
-    if (!linked.length) return '';
-    const sent = r.waSent || {};
-    const sentParts = linked.filter(pp => sent[pp.id]).map(pp => `${escapeHtml(pp.name)} ${fmtSyncedTime(sent[pp.id])}`);
-    return `<div class="wa-people-line">&#128100; ${linked.map(pp => escapeHtml(pp.name)).join(', ')}</div>` +
-      (sentParts.length ? `<div class="wa-sent-line">&#10003; WhatsApp sent to ${sentParts.join(', ')}</div>` : '');
-  }
-  function recordWaSent(rid, pid) {
-    const r = reminders.find(x => x.id === rid);
-    if (!r) return;
-    r.waSent = Object.assign({}, r.waSent || {}, { [pid]: Date.now() });
-    r.updated = Date.now(); r.version = (r.version || 1) + 1;
-    waChooserFor = null;
-    save();
-    render();
-  }
-  function toggleWaChooser(rid) {
-    waChooserFor = (waChooserFor === rid) ? null : rid;
-    render();
-  }
-  function peopleDraftFor(context) {
-    if (context === 'add') return addPeople;
-    if (context === 'editdraft') return liveEditPeople || [];
-    if (context === 'alarmeditdraft') return alarmEditPeople || [];
-    return [];
-  }
-  function togglePersonForContext(context, pid) {
-    const cur = peopleDraftFor(context);
-    const next = cur.includes(pid) ? cur.filter(x => x !== pid) : cur.concat([pid]);
-    if (context === 'add') addPeople = next;
-    else if (context === 'editdraft') liveEditPeople = next;
-    else if (context === 'alarmeditdraft') alarmEditPeople = next;
-    render();
-  }
-  function renderPeoplePicker(context, id) {
-    const key = `people-${context}:${id || ''}`;
-    const isOpen = openFolderPicker === key;
-    const selected = peopleDraftFor(context).filter(pid => personById(pid));
-    const names = linkedPeople(selected).map(pp => pp.name);
-    const label = names.length === 0 ? 'No one' : (names.length === 1 ? names[0] : `${names[0]} +${names.length - 1} more`);
-    const list = livePeople();
-    return `
-      <div class="folder-picker-wrap">
-        <button type="button" class="folder-picker-btn" data-folder-picker-toggle="${key}">&#128100; ${escapeHtml(label)} &#9662;</button>
-        ${isOpen ? `
-          <div class="folder-picker-panel">
-            <div class="folder-picker-list">
-              ${list.length ? list.map(pp => `
-                <label class="folder-picker-item">
-                  <input type="checkbox" data-person-toggle-context="${context}" data-person-toggle-id="${pp.id}" ${selected.includes(pp.id) ? 'checked' : ''} />
-                  ${escapeHtml(pp.name)}
-                </label>
-              `).join('') : `<p class="snooze-label" style="margin:4px 2px;">No people yet — add them with the &#128100; People button.</p>`}
-            </div>
-          </div>
-        ` : ''}
-      </div>
-    `;
-  }
-  function addPerson() {
-    const name = newPersonName.trim();
-    const phone = normalizePhone(newPersonPhone);
-    if (!name) { newPersonError = 'Enter a name.'; render(); return; }
-    if (phone.length < 10 || phone.length > 15) { newPersonError = 'Enter a valid WhatsApp number.'; render(); return; }
-    if (livePeople().some(x => x.name.toLowerCase() === name.toLowerCase())) { newPersonError = 'That name is already in People.'; render(); return; }
-    people.push({ id: 'p' + Date.now() + Math.random().toString(36).slice(2, 7), name, phone, deleted: false, updated: Date.now() });
-    newPersonName = ''; newPersonPhone = ''; newPersonError = '';
-    save();
-    render();
-  }
-  function startEditPerson(pid) {
-    const pp = personById(pid);
-    if (!pp) return;
-    editingPersonId = pid; editPersonName = pp.name; editPersonPhone = '+' + pp.phone; newPersonError = '';
-    render();
-  }
-  function savePerson(pid) {
-    const pp = personById(pid);
-    if (!pp) return;
-    const name = editPersonName.trim();
-    const phone = normalizePhone(editPersonPhone);
-    if (!name) { newPersonError = 'Enter a name.'; render(); return; }
-    if (phone.length < 10 || phone.length > 15) { newPersonError = 'Enter a valid WhatsApp number.'; render(); return; }
-    if (livePeople().some(x => x.id !== pid && x.name.toLowerCase() === name.toLowerCase())) { newPersonError = 'That name is already in People.'; render(); return; }
-    pp.name = name; pp.phone = phone; pp.updated = Date.now();
-    editingPersonId = null; newPersonError = '';
-    save();
-    render();
-  }
-  function confirmDeletePerson() {
-    const pp = personById(pendingDeletePersonId);
-    if (pp) { pp.deleted = true; pp.updated = Date.now(); save(); }
-    pendingDeletePersonId = null;
-    render();
-  }
-  function toggleViewPeople() {
-    viewingPeople = !viewingPeople;
-    desktopNav = viewingPeople ? 'people' : 'dashboard';
-    if (viewingPeople) { showSettings = false; selectMode = false; viewingFolders = false; viewingTrash = false; viewingChangeHistory = false; }
-    editingPersonId = null; newPersonError = '';
-    render();
-  }
-  function renderPeopleView() {
-    const list = livePeople();
-    return `
-      <div class="trash-header-row">
-        <p class="trash-count-label">${list.length} ${list.length === 1 ? 'person' : 'people'} &middot; numbers without a country code are treated as Oman (+968)</p>
-      </div>
-      <div class="person-add-row">
-        <input type="text" id="new-person-name" placeholder="Name" value="${escapeHtml(newPersonName)}" />
-        <input type="tel" id="new-person-phone" placeholder="WhatsApp number" value="${escapeHtml(newPersonPhone)}" />
-        <button class="pill-btn select-toggle" data-person-add="1">Add</button>
-      </div>
-      ${newPersonError ? `<p class="folder-error-note">${escapeHtml(newPersonError)}</p>` : ''}
-      ${list.length === 0 ? `<div class="empty-state">No people yet.</div>` : `
-      <div class="reminder-list">
-        ${list.map(pp => {
-          const count = reminders.filter(r => !r.trashed && (r.people || []).includes(pp.id)).length;
-          if (editingPersonId === pp.id) {
-            return `
-            <div class="reminder trash-item">
-              <div class="reminder-body">
-                <input type="text" class="edit-title-input" id="edit-person-name" value="${escapeHtml(editPersonName)}" />
-                <input type="tel" class="edit-time-input" id="edit-person-phone" value="${escapeHtml(editPersonPhone)}" />
-              </div>
-              <div style="display:flex; flex-direction:column; gap:6px;">
-                <button class="edit-btn" data-person-save="${pp.id}">Save</button>
-                <button class="edit-btn" data-person-cancel="1">Cancel</button>
-              </div>
-            </div>`;
-          }
-          return `
-          <div class="reminder trash-item">
-            <div class="reminder-body">
-              <p class="reminder-title">${escapeHtml(pp.name)}</p>
-              <div class="reminder-time">+${escapeHtml(pp.phone)} &middot; ${count} reminder${count === 1 ? '' : 's'}</div>
-            </div>
-            <div style="display:flex; flex-direction:column; gap:6px;">
-              <button class="edit-btn" data-person-edit="${pp.id}">Edit</button>
-              <button class="edit-btn" style="background:var(--ember-soft); color:var(--ember);" data-person-delete="${pp.id}">Delete</button>
-            </div>
-          </div>`;
-        }).join('')}
-      </div>`}
-    `;
-  }
-  function renderDeletePersonConfirm() {
-    const pp = personById(pendingDeletePersonId);
-    if (!pp) return '';
-    return `
-      <div class="alarm-overlay">
-        <div class="alarm-card">
-          <div class="alarm-glyph" style="background:var(--ember-soft); color:var(--ember);">&#9888;</div>
-          <p class="alarm-title">Delete "${escapeHtml(pp.name)}" from People?</p>
-          <p class="alarm-time">Reminders linked to them will no longer show a WhatsApp button for them.</p>
-          <div class="alarm-actions">
-            <button class="alarm-done-btn" data-person-delete-confirm="1" style="background:var(--ember);">Delete</button>
-            <button class="alarm-dismiss-btn" data-person-delete-cancel="1">Cancel</button>
-          </div>
-        </div>
-      </div>`;
-  }
-
   function removeReminder(id) {
     reminders = reminders.filter(r => r.id !== id);
     save();
@@ -2359,7 +2168,6 @@
     dueStateFilter = null;
     desktopNav = 'dashboard';
     selectMode = false;
-    topToggleOn = false;
     praveenToggleOn = false;
     pBothToggleOn = false; ppToggleOn = false;
     render();
@@ -2405,23 +2213,6 @@
     pendingBulkPriority = null;
     render();
   }
-  function bulkMarkIncomplete() {
-    reminders.forEach(r => { if (selectedIds.has(r.id)) { r.done = false; r.completedAt = null; r.updated = Date.now(); r.version = (r.version || 1) + 1; logChange(r.id, r.title); } });
-    save(); selectMode = false; selectedIds.clear(); liveBulkTime = null; bulkFolders = []; bulkBarExpanded = false; render();
-  }
-  function requestBulkMarkIncomplete() {
-    if (selectedIds.size === 0) return;
-    showUncheckConfirm = true;
-    render();
-  }
-  function confirmBulkMarkIncomplete() {
-    showUncheckConfirm = false;
-    bulkMarkIncomplete();
-  }
-  function cancelBulkMarkIncomplete() {
-    showUncheckConfirm = false;
-    render();
-  }
   let pendingDeleteIsBulk = false;
   function deleteBulk() {
     pendingDeleteIsBulk = true;
@@ -2441,6 +2232,7 @@
         r.version = (r.version || 1) + 1;
       }
     });
+    clearNowIfIn(pendingDeleteIds);
     alarmQueue = alarmQueue.filter(id => !pendingDeleteIds.has(id));
     if (lockedAlarmId && pendingDeleteIds.has(lockedAlarmId)) { lockedAlarmId = null; alarmEditing = false; alarmEditFolders = null; }
     if (editingId && pendingDeleteIds.has(editingId)) { editingId = null; editAnchorTime = null; liveEditTitle = null; liveEditTime = null; liveEditPriority = null; liveEditFolders = null; }
@@ -2461,15 +2253,15 @@
   function toggleViewTrash() {
     viewingTrash = !viewingTrash;
     desktopNav = viewingTrash ? 'trash' : 'dashboard';
-    if (viewingTrash) { showSettings = false; selectMode = false; viewingFolders = false; viewingChangeHistory = false; viewingPeople = false; }
+    if (viewingTrash) { showSettings = false; selectMode = false; viewingFolders = false; viewingChangeHistory = false; }
     trashSelectMode = false;
     trashSelectedIds.clear();
     render();
   }
   function toggleViewChangeHistory() {
-    viewingChangeHistory = !viewingChangeHistory && !viewingPeople;
+    viewingChangeHistory = !viewingChangeHistory;
     desktopNav = viewingChangeHistory ? 'changes' : 'dashboard';
-    if (viewingChangeHistory) { showSettings = false; selectMode = false; viewingFolders = false; viewingTrash = false; viewingPeople = false; }
+    if (viewingChangeHistory) { showSettings = false; selectMode = false; viewingFolders = false; viewingTrash = false; }
     render();
   }
   function toggleTrashSelectMode() {
@@ -2510,6 +2302,7 @@
     render();
   }
   function confirmDeleteForever() {
+    clearNowIfIn(pendingTrashDeleteIds);
     reminders = reminders.filter(r => !pendingTrashDeleteIds.has(r.id));
     alarmQueue = alarmQueue.filter(id => !pendingTrashDeleteIds.has(id));
     if (lockedAlarmId && pendingTrashDeleteIds.has(lockedAlarmId)) lockedAlarmId = null;
@@ -2528,11 +2321,13 @@
 
   function cancelDelete() {
     showDeleteConfirm = false;
+    pendingDeleteIsBulk = false;
     pendingDeleteIds = new Set();
     render();
   }
   function deleteFromAlarm(id) {
     if (!id) return;
+    pendingDeleteIsBulk = false;
     pendingDeleteIds = new Set([id]);
     showDeleteConfirm = true;
     render();
@@ -2544,7 +2339,6 @@
     alarmEditPriority = r ? (r.priority || 3) : 3;
     alarmEditAnchorTime = (r && r.when) ? r.when : new Date().toISOString();
     alarmEditFolders = r ? ((r.folders && r.folders.length) ? r.folders.slice() : ['General']) : ['General'];
-    alarmEditPeople = r ? (r.people || []).slice() : [];
     liveAlarmEditTitle = null;
     liveAlarmEditTime = null;
     render();
@@ -2585,7 +2379,6 @@
       r.when = timeEl.value ? new Date(timeEl.value).toISOString() : null;
       if (alarmEditPriority) r.priority = alarmEditPriority;
       if (alarmEditFolders) r.folders = alarmEditFolders.length ? alarmEditFolders : ['General'];
-      if (alarmEditPeople) r.people = alarmEditPeople.slice();
       r.suppressedUntil = null;
       r.updated = Date.now(); r.version = (r.version || 1) + 1; logChange(r.id, r.title);
       save(); // also prunes the queue automatically if this is no longer due
@@ -2594,7 +2387,6 @@
     alarmEditPriority = null;
     alarmEditAnchorTime = null;
     alarmEditFolders = null;
-    alarmEditPeople = null;
     liveAlarmEditTitle = null;
     liveAlarmEditTime = null;
     if (lockedAlarmId === id && !alarmQueue.includes(id)) lockedAlarmId = null;
@@ -2673,8 +2465,7 @@
       Title: r.title,
       Priority: r.priority || 3,
       Due: r.when ? new Date(r.when).toLocaleString() : 'No time set',
-      Folder: (r.folders && r.folders.length) ? r.folders.join(', ') : 'General',
-      Status: r.done ? 'Completed' : 'Active'
+      Folder: (r.folders && r.folders.length) ? r.folders.join(', ') : 'General'
     }));
     const ws = XLSX.utils.json_to_sheet(rows);
     const wb = XLSX.utils.book_new();
@@ -2693,7 +2484,6 @@
         const rows = XLSX.utils.sheet_to_json(sheet, { defval: '' });
         let imported = 0;
         let skipped = 0;
-        const unknownNames = new Set();
         rows.forEach(row => {
           const title = String(row.Title || row.title || '').trim();
           if (!title) { skipped++; return; }
@@ -2720,28 +2510,18 @@
             if (!folders.some(existing => existing.toLowerCase() === f.toLowerCase())) folders.push(f);
           });
 
-          const rawSendTo = String(row['Send to'] ?? row['Send To'] ?? row['send to'] ?? '').trim();
-          const personIds = [];
-          rawSendTo.split(',').map(x => x.trim()).filter(Boolean).forEach(nm => {
-            const match = livePeople().find(pp => pp.name.toLowerCase() === nm.toLowerCase());
-            if (match) { if (!personIds.includes(match.id)) personIds.push(match.id); }
-            else unknownNames.add(nm);
-          });
-          const rawStatus = String(row.Status ?? row.status ?? '').trim().toLowerCase();
-          const done = rawStatus === 'completed';
 
           reminders.unshift({
             id: 'r' + Date.now() + Math.random().toString(36).slice(2, 7),
             title,
             when: whenISO,
             priority,
-            done,
-            completedAt: done ? Date.now() : null,
+            done: false,
+            completedAt: null,
             suppressedUntil: null,
             trashed: false,
             trashedAt: null,
             folders: folderList,
-            people: personIds,
             version: 1,
             created: Date.now(),
             updated: Date.now()
@@ -3243,6 +3023,7 @@
       return `
         <div class="alarm-overlay">
           <div class="alarm-card">
+            ${nowBarHtml(false)}
             ${badge}
             ${!matchingQueued && gfNow !== 'all' ? `
             <p class="alarm-title" style="font-size:18px; font-weight:700; margin-top:14px;">Nothing in ${GROUP_FILTER_LABELS[gfNow]} right now</p>
@@ -3271,9 +3052,10 @@
         <div style="display:flex; align-items:flex-start; gap:10px; padding:9px 2px; border-bottom:1px solid var(--line); text-align:left;">
           <span style="flex:0 0 auto; min-width:34px; height:28px; margin-top:2px; border-radius:14px; border:2px solid ${isTag ? TAG_BLUE_FILL : color}; color:${color}; ${isTag ? `background:${TAG_BLUE_SOFT};` : ''} font-size:12px; font-weight:700; display:flex; align-items:center; justify-content:center; padding:0 4px;">${escapeHtml(label)}</span>
           <span style="flex:1; min-width:0;">
-            <span style="display:block; font-size:14px; ${base === 1 ? 'color:#FF0000;' : ''} ${reminderTitleStyle(r)} overflow-wrap:anywhere;">${escapeHtml(r.title)}</span>
+            <span style="display:block; font-size:14px; ${base === 1 ? 'color:#FF0000;' : ''} ${reminderTitleStyle(r)} overflow-wrap:anywhere;">${escapeHtml(r.title)}${nowTagHtml(r.id)}</span>
             <span style="display:block; font-size:11.5px; color:var(--muted);">Was due ${fmtTime(r.when)}${tagLine}${r.groupFirst ? ' &middot; \u2715 marked' : ''}</span>
             <span style="display:flex; gap:6px; margin-top:6px; flex-wrap:wrap;">
+              ${nowBtnHtml(r.id)}
               ${groupTagChip(r, 'PP')}
               ${groupTagChip(r, 'P')}
               <button data-group-down="${r.id}" ${step ? '' : 'disabled'} title="${step ? 'Downgrade to ' + step : 'Already the lowest priority'}" style="border:1px solid var(--line); background:var(--card); color:var(--ink); border-radius:12px; padding:3px 12px; font-size:12px; font-weight:600; cursor:${step ? 'pointer' : 'default'}; ${step ? '' : 'opacity:0.4;'} font-family:inherit;">&#8595; ${step || 'lowest'}</button>
@@ -3291,6 +3073,7 @@
     return `
       <div class="alarm-overlay">
         <div class="alarm-card" style="max-width:460px;">
+          ${nowBarHtml(false)}
           <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
             <span style="font-size:12px; color:var(--muted);">Show in group</span>
             <span style="font-size:14px; font-weight:700;">Group &middot; ${ids.length}</span>
@@ -3374,7 +3157,7 @@
     folderRunNote = '';
     folderRunPausedAsk = null;
     // An inline edit left open elsewhere would hide every popup.
-    if (editingId) { editingId = null; liveEditTitle = null; liveEditTime = null; liveEditPriority = null; liveEditFolders = null; liveEditPeople = null; editAnchorTime = null; }
+    if (editingId) { editingId = null; liveEditTitle = null; liveEditTime = null; liveEditPriority = null; liveEditFolders = null; editAnchorTime = null; }
     const ids = folderRunList(name).map(r => r.id);
     if (!ids.length) return;
     folderRun = { folder: name, ids, total: ids.length };
@@ -3537,22 +3320,16 @@
     const alarmEditTimeField = alarmEditing ? document.getElementById('alarm-edit-time') : null;
     liveAlarmEditTime = alarmEditTimeField ? alarmEditTimeField.value : null;
 
-    let active, done;
-    if (dueStateFilter === 'checked') {
-      active = [];
-      done = sortList(reminders.filter(r => r.done && matchesFilters(r)));
-    } else if (dueStateFilter === 'due') {
+    // "Checked" no longer exists (every reminder is kept unchecked), so
+    // there is only one list.
+    let active;
+    const done = [];
+    if (dueStateFilter === 'due') {
       active = sortList(reminders.filter(r => !r.done && matchesFilters(r) && isDue(r)));
-      done = [];
     } else if (dueStateFilter === 'upcoming') {
       active = sortList(reminders.filter(r => !r.done && matchesFilters(r) && !isDue(r)));
-      done = [];
-    } else if (dueStateFilter === 'unchecked') {
-      active = sortList(reminders.filter(r => !r.done && matchesFilters(r)));
-      done = [];
     } else {
       active = sortList(reminders.filter(r => !r.done && matchesFilters(r)));
-      done = sortList(reminders.filter(r => r.done && matchesFilters(r)));
     }
     // While any reminder is selected, keep cards where they are on screen —
     // a change (tag, priority, snooze) would otherwise re-sort the list and
@@ -3569,7 +3346,7 @@
           return pos.get(a.id) - pos.get(b.id);
         });
       };
-      active = keep(active); done = keep(done);
+      active = keep(active);
     } else {
       frozenOrder = null;
       lastShownOrder = active.concat(done).map(r => r.id);
@@ -3594,10 +3371,10 @@
             ${POPUP_MODES.map(m => `<button class="popup-mode-btn ${m === 'onlypraveen' ? 'praveen' : ''} ${settings.popupMode === m ? 'active' : ''}" data-popup-mode="${m}">${POPUP_MODE_LABELS[m]}</button>`).join('')}
           </div>
           <div class="header-right-row">
-            ${!viewingTrash && !viewingFolders && !viewingChangeHistory && !viewingPeople && visibleCount ? `<button class="search-toggle-btn ${showSearchBar ? 'active' : ''}" id="search-toggle-btn" title="${showSearchBar ? 'Hide search' : 'Search'}">\ud83d\udd0d</button>` : ''}
-            ${!viewingTrash && !viewingFolders && !viewingChangeHistory && !viewingPeople && visibleCount ? `<button class="pill-btn select-toggle" id="select-toggle">${selectMode ? 'Cancel' : 'Select'}</button>` : ''}
-            ${!viewingTrash && !viewingFolders && !viewingChangeHistory && !viewingPeople && selectMode ? `<button class="pill-btn select-toggle" id="select-all-btn">Select all</button>` : ''}
-            ${!viewingTrash && !viewingFolders && !viewingChangeHistory && !viewingPeople && selectMode ? `<button class="pill-btn select-toggle" id="deselect-all-btn">Deselect all</button>` : ''}
+            ${!viewingTrash && !viewingFolders && !viewingChangeHistory && visibleCount ? `<button class="search-toggle-btn ${showSearchBar ? 'active' : ''}" id="search-toggle-btn" title="${showSearchBar ? 'Hide search' : 'Search'}">\ud83d\udd0d</button>` : ''}
+            ${!viewingTrash && !viewingFolders && !viewingChangeHistory && visibleCount ? `<button class="pill-btn select-toggle" id="select-toggle">${selectMode ? 'Cancel' : 'Select'}</button>` : ''}
+            ${!viewingTrash && !viewingFolders && !viewingChangeHistory && selectMode ? `<button class="pill-btn select-toggle" id="select-all-btn">Select all</button>` : ''}
+            ${!viewingTrash && !viewingFolders && !viewingChangeHistory && selectMode ? `<button class="pill-btn select-toggle" id="deselect-all-btn">Deselect all</button>` : ''}
             <button class="pill-btn trash-toggle ${viewingTrash ? 'active' : ''}" id="trash-toggle-btn" title="Trash">&#128465; Trash${trashCount ? ` (${trashCount})` : ''}</button>
             <button class="pill-btn trash-toggle ${viewingFolders ? 'active' : ''}" id="folders-toggle-btn" title="Folders">&#128193; Folders</button>
             <button class="pill-btn trash-toggle" id="import-excel-btn" title="Import reminders from Excel">&#128229; Import</button>
@@ -3608,19 +3385,19 @@
           </div>
         </div>
       </div>
-      ${!viewingFolders && !viewingChangeHistory && !viewingPeople ? `<p class="subtitle">A quiet place to keep track of what's next.</p>` : ''}
-      ${!viewingFolders && !viewingChangeHistory && !viewingPeople ? `<p class="desktop-greeting">${getGreeting()}</p>` : ''}
+      ${!viewingFolders && !viewingChangeHistory ? `<p class="subtitle">A quiet place to keep track of what's next.</p>` : ''}
+      ${!viewingFolders && !viewingChangeHistory ? `<p class="desktop-greeting">${getGreeting()}</p>` : ''}
 
-      ${!selectMode && !viewingTrash && !viewingFolders && !viewingChangeHistory && !viewingPeople ? `
+      ${!selectMode && !viewingTrash && !viewingFolders && !viewingChangeHistory ? `
       <button class="add-trigger-btn" id="add-trigger-btn">+ Add reminder</button>` : ''}
 
       
 
-      ${!viewingTrash && !viewingFolders && !viewingChangeHistory && !viewingPeople ? renderDashboardStats() : ''}
+      ${!viewingTrash && !viewingFolders && !viewingChangeHistory ? renderDashboardStats() + nowBarHtml(true) : ''}
       ${!viewingFolders ? renderSyncStatus() : ''}
       ${showSettings ? renderSettings() : ''}
 
-      ${viewingTrash ? renderTrashView() : (viewingFolders ? renderFoldersView() : (viewingChangeHistory ? renderChangeHistoryView() : viewingPeople ? renderPeopleView() : (visibleCount ? `
+      ${viewingTrash ? renderTrashView() : (viewingFolders ? renderFoldersView() : (viewingChangeHistory ? renderChangeHistoryView() : (visibleCount ? `
       ${showSearchBar ? `
       <div class="search-bar">
         <input type="text" id="search-input" placeholder="Search reminders..." value="${escapeHtml(searchQuery)}" autofocus />
@@ -3645,7 +3422,7 @@
         ${renderFolderFilterPicker()}
       </div>` : '')))}
 
-      ${(viewingTrash || viewingFolders || viewingChangeHistory || viewingPeople) ? '' : (!loaded ? '<div class="empty-state">Loading...</div>' : renderLists(active, done))}
+      ${(viewingTrash || viewingFolders || viewingChangeHistory) ? '' : (!loaded ? '<div class="empty-state">Loading...</div>' : renderLists(active, done))}
 
       ${selectedIds.size > 0 ? renderBulkBar() : ''}
       ${showAddPopup ? renderAddPopup(savedTitleValue, savedTimeValue) : ''}
@@ -3655,8 +3432,6 @@
       ${showDeleteConfirm ? renderDeleteConfirm() : ''}
       ${showTrashDeleteConfirm ? renderTrashDeleteConfirm() : ''}
       ${showDeleteFolderConfirm ? renderDeleteFolderConfirm() : ''}
-      ${pendingDeletePersonId ? renderDeletePersonConfirm() : ''}
-      ${showUncheckConfirm ? renderUncheckConfirm() : ''}
       ${pendingPriorityChange ? renderPriorityConfirm() : ''}
       ${pendingBulkPriority !== null ? renderBulkPriorityConfirm() : ''}
       ${pendingBulkSnooze ? renderBulkSnoozeConfirm() : ''}
@@ -3692,6 +3467,16 @@
       }
     }
     lastPopKey = newPopKey;
+
+    if (pendingJumpId) {
+      const card = document.querySelector(`[data-card-id="${pendingJumpId}"]`);
+      pendingJumpId = null;
+      if (card) {
+        card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        card.classList.add('now-flash');
+        setTimeout(() => card.classList.remove('now-flash'), 1500);
+      }
+    }
 
     if (savedFolderPickerKey !== null && openFolderPicker === savedFolderPickerKey) {
       const folderListAfter = document.querySelector('.folder-picker-list');
@@ -3732,12 +3517,9 @@
     desktopNav = view;
     viewingTrash = (view === 'trash');
     viewingFolders = (view === 'folders');
-    viewingPeople = (view === 'people');
-    if (view === 'people') { showSettings = false; selectMode = false; viewingChangeHistory = false; editingPersonId = null; newPersonError = ''; }
     if (view === 'dashboard') { dateFilterMode = 'all'; priorityFilter = null; searchQuery = ''; showSettings = false; dueStateFilter = null; }
     else if (view === 'today') { dateFilterMode = 'today'; showSettings = false; dueStateFilter = null; }
     else if (view === 'upcoming') { dateFilterMode = 'all'; showSettings = false; dueStateFilter = 'upcoming'; }
-    else if (view === 'checked') { showSettings = false; dueStateFilter = 'checked'; }
     else if (view === 'trash') { showSettings = false; selectMode = false; trashSelectMode = false; trashSelectedIds.clear(); }
     else if (view === 'folders') { showSettings = false; selectMode = false; newFolderError = ''; }
     else if (view === 'settings') { showSettings = true; }
@@ -3747,7 +3529,6 @@
   function renderSidebar() {
     const dueTodayCount = reminders.filter(r => !r.done && !r.trashed && isDue(r)).length;
     const upcomingCount = reminders.filter(r => !r.done && !r.trashed && !isDue(r)).length;
-    const checkedCount = reminders.filter(r => r.done && !r.trashed).length;
     const trashCount = reminders.filter(r => r.trashed).length;
     const navItems = [
       { key: 'dashboard', label: 'Dashboard' },
@@ -3864,6 +3645,10 @@
     // Only draw the first batch of cards — drawing all 300+ at once (each
     // with ~25 buttons) is what made the phone slow. "Show more" loads the next batch.
     const total = active.length + done.length;
+    if (pendingJumpId) {
+      const idx = active.findIndex(r => r.id === pendingJumpId);
+      if (idx >= listLimit) listLimit = Math.ceil((idx + 1) / LIST_PAGE) * LIST_PAGE;
+    }
     const shownActive = active.slice(0, listLimit);
     const shownDone = done.slice(0, Math.max(0, listLimit - shownActive.length));
     let html = '';
@@ -3928,10 +3713,10 @@
     }
 
     return `
-      <div class="reminder p${priority} ${r.done ? 'done' : ''} ${picked ? 'picked' : ''}">
+      <div class="reminder p${priority} ${r.done ? 'done' : ''} ${picked ? 'picked' : ''} ${isNow(r.id) ? 'is-now' : ''}" data-card-id="${r.id}">
         <div class="select-circle ${picked ? 'checked' : ''}" data-pick="${r.id}" title="${picked ? 'Unselect' : 'Select'}">${checkIcon()}</div>
         <div class="reminder-body">
-          <p class="reminder-title" style="${reminderTitleStyle(r)}">${escapeHtml(r.title)}</p>
+          <p class="reminder-title" style="${reminderTitleStyle(r)}">${escapeHtml(r.title)}${nowTagHtml(r.id)}</p>
           <div class="reminder-time">${fmtTime(r.when)}${(!r.done && r.when && !due) ? ' <span class="not-due-tag">&middot; upcoming</span>' : ''}</div>
           ${selectMode ? `<div class="reminder-folders">&#128193; ${((r.folders && r.folders.length) ? r.folders : ['General']).map(f => escapeHtml(f)).join(', ')}</div>` : `
           <div class="quick-folder-row">
@@ -3942,6 +3727,7 @@
           ${!selectMode ? `
           <div class="quick-snooze-row">
             <span class="priority-label">Snooze</span>
+            ${nowBtnHtml(r.id)}
             <button class="quick-snooze-btn" data-quick-snooze="${r.id}" data-minutes="5">5m</button>
             <button class="quick-snooze-btn" data-quick-snooze="${r.id}" data-minutes="15">15m</button>
             <button class="quick-snooze-btn" data-quick-snooze="${r.id}" data-minutes="30">30m</button>
@@ -4024,7 +3810,6 @@
           <button class="bulk-chip" data-preset="${in1h}">In 1 hour</button>
           <button class="bulk-chip" data-preset="${nowLocalInputValue(24*60*60000)}">Same time tomorrow</button>
           <button class="bulk-chip" data-preset="${tomorrow9.getFullYear() + '-' + pad(tomorrow9.getMonth()+1) + '-' + pad(tomorrow9.getDate()) + 'T09:00'}">Tomorrow, 9 AM</button>
-          <button class="bulk-chip" id="bulk-reopen">Mark not checked</button>
           <button class="bulk-chip" id="bulk-export">Export to Excel</button>
           <button class="bulk-delete" id="bulk-delete">Delete selected</button>
         </div>
@@ -4048,11 +3833,11 @@
     return `
       <div class="alarm-overlay">
         <div class="alarm-card">
-          <div class="alarm-glyph" style="background:var(--ember-soft); color:var(--ember);">&#9888;</div>
+          <div class="alarm-glyph danger">&#9888;</div>
           <p class="alarm-title">${titleText}</p>
           <p class="alarm-time">It'll move to Trash — you can restore it later.</p>
           <div class="alarm-actions">
-            <button class="alarm-done-btn" id="confirm-delete-btn" style="background:var(--ember);">Delete</button>
+            <button class="alarm-done-btn danger" id="confirm-delete-btn">Delete</button>
             <button class="alarm-dismiss-btn" id="cancel-delete-btn">Cancel</button>
           </div>
         </div>
@@ -4071,11 +3856,11 @@
     return `
       <div class="alarm-overlay">
         <div class="alarm-card">
-          <div class="alarm-glyph" style="background:var(--ember-soft); color:var(--ember);">&#9888;</div>
+          <div class="alarm-glyph danger">&#9888;</div>
           <p class="alarm-title">${titleText}</p>
           <p class="alarm-time">This can't be undone.</p>
           <div class="alarm-actions">
-            <button class="alarm-done-btn" id="confirm-trash-delete-btn" style="background:var(--ember);">Delete forever</button>
+            <button class="alarm-done-btn danger" id="confirm-trash-delete-btn">Delete forever</button>
             <button class="alarm-dismiss-btn" id="cancel-trash-delete-btn">Cancel</button>
           </div>
         </div>
@@ -4086,11 +3871,11 @@
     return `
       <div class="alarm-overlay">
         <div class="alarm-card">
-          <div class="alarm-glyph" style="background:var(--ember-soft); color:var(--ember);">&#9888;</div>
+          <div class="alarm-glyph danger">&#9888;</div>
           <p class="alarm-title">Delete folder "${escapeHtml(pendingDeleteFolderName || '')}"?</p>
           <p class="alarm-time">Its reminders will move back to General.</p>
           <div class="alarm-actions">
-            <button class="alarm-done-btn" id="confirm-delete-folder-btn" style="background:var(--ember);">Delete</button>
+            <button class="alarm-done-btn danger" id="confirm-delete-folder-btn">Delete</button>
             <button class="alarm-dismiss-btn" id="cancel-delete-folder-btn">Cancel</button>
           </div>
         </div>
@@ -4128,34 +3913,12 @@
         `).join('')}</div>`}
     `;
   }
-  function goToTopPriority() {
-    pBothToggleOn = false; ppToggleOn = false;
-    topToggleOn = true;
-    praveenToggleOn = false;
-    viewingFolders = false;
-    viewingTrash = false;
-    viewingChangeHistory = false; viewingPeople = false;
-    desktopNav = 'dashboard';
-    folderFilterSelection = ['Priority'];
-    priorityFilter = 1;
-    dueStateFilter = null;
-    render();
-  }
-  function toggleTopButton() {
-    if (topToggleOn) {
-      topToggleOn = false;
-      deselectAllAndReset();
-    } else {
-      goToTopPriority();
-    }
-  }
   function goToPraveenFolder() {
     pBothToggleOn = false; ppToggleOn = false;
     praveenToggleOn = true;
-    topToggleOn = false;
     viewingFolders = false;
     viewingTrash = false;
-    viewingChangeHistory = false; viewingPeople = false;
+    viewingChangeHistory = false;
     desktopNav = 'dashboard';
     folderFilterSelection = ['Praveen'];
     priorityFilter = 1;
@@ -4173,11 +3936,10 @@
   function goToPBoth() {
     pBothToggleOn = true;
     ppToggleOn = false;
-    topToggleOn = false;
     praveenToggleOn = false;
     viewingFolders = false;
     viewingTrash = false;
-    viewingChangeHistory = false; viewingPeople = false;
+    viewingChangeHistory = false;
     desktopNav = 'dashboard';
     folderFilterSelection = [];
     priorityFilter = null; // show every priority
@@ -4195,11 +3957,10 @@
   function goToPP() {
     ppToggleOn = true;
     pBothToggleOn = false;
-    topToggleOn = false;
     praveenToggleOn = false;
     viewingFolders = false;
     viewingTrash = false;
-    viewingChangeHistory = false; viewingPeople = false;
+    viewingChangeHistory = false;
     desktopNav = 'dashboard';
     folderFilterSelection = [];
     priorityFilter = null; // show every priority
@@ -4218,7 +3979,7 @@
     pBothToggleOn = false; ppToggleOn = false;
     viewingFolders = false;
     viewingTrash = false;
-    viewingChangeHistory = false; viewingPeople = false;
+    viewingChangeHistory = false;
     desktopNav = 'dashboard';
     folderFilterSelection = [name];
     dueStateFilter = null;
@@ -4300,21 +4061,6 @@
       </div>
     `;
   }
-  function renderUncheckConfirm() {
-    return `
-      <div class="alarm-overlay">
-        <div class="alarm-card">
-          <div class="alarm-glyph">?</div>
-          <p class="alarm-title">Mark ${selectedIds.size} reminder${selectedIds.size === 1 ? '' : 's'} not checked?</p>
-          <div class="alarm-actions">
-            <button class="alarm-done-btn" id="confirm-uncheck-btn">Mark not checked</button>
-            <button class="alarm-dismiss-btn" id="cancel-uncheck-btn">Cancel</button>
-          </div>
-        </div>
-      </div>
-    `;
-  }
-
   function renderPriorityConfirm() {
     const r = reminders.find(r => r.id === pendingPriorityChange.id);
     if (!r) return '';
@@ -4476,6 +4222,7 @@
     return `
       <div class="alarm-overlay">
         <div class="alarm-card">
+          ${nowBarHtml(false)}
           ${folderRun
             ? `<span class="popup-mode-badge" style="background:var(--select-soft); color:var(--select);">&#128193; Folder: ${escapeHtml(folderRun.folder)} &middot; ${folderRun.total - folderRun.ids.length + 1} of ${folderRun.total}</span>`
             : inGroupWalk
@@ -4485,7 +4232,7 @@
                 ${(() => { const n = Math.min(GROUP_SIZE, groupEligibleIds().length); return n ? `<button class="popup-mode-btn" id="regular-to-group" title="Show up to 10 reminders at once">Group (${n})</button>` : ''; })()}
               </div>`}
           <p class="alarm-title" style="font-size:22px; font-weight:700; color:${isP1Alert ? '#FF0000' : PRIORITY_META[priority]}; margin-bottom:10px;">Priority ${priority}</p>
-          <p class="alarm-title" style="margin-top:-6px; ${reminderTitleStyle(r)}">${escapeHtml(r.title)}</p>
+          <p class="alarm-title" style="margin-top:-6px; ${reminderTitleStyle(r)}">${escapeHtml(r.title)}${nowTagHtml(r.id)}</p>
           <p class="alarm-time">${!r.when ? 'No time set' : (isDue(r) ? 'Was due ' : 'Due ') + fmtTime(r.when) + (isDue(r) ? '' : ' &middot; upcoming')}</p>
           <div class="alarm-actions" style="margin-bottom:14px;">
             <button class="alarm-dismiss-btn" id="alarm-edit" data-alarm-id="${displayId}" style="flex:1;">Edit</button>
@@ -4493,7 +4240,7 @@
             <button class="alarm-dismiss-btn copy-btn" data-copy-id="${r.id}" style="flex:1;">Copy</button>
           </div>
           <p class="snooze-label">Priority</p>
-          <div class="priority-row" style="justify-content:center; margin-top:0 0 16px;">
+          <div class="priority-row" style="justify-content:center; margin:0 0 16px;">
             ${priorityRowHtml(priorityKey(r.priority, r.folders), () => `data-alarm-priority-id="${r.id}"`)}
           </div>
           <p class="snooze-label">Folder</p>
@@ -4502,6 +4249,7 @@
             ${renderFolderShortcuts('alarm', r.id, r.folders, isP1Alert)}
           </div>
           <p class="snooze-label">Snooze for</p>
+          ${nowBtnHtml(r.id, true)}
           <div class="snooze-grid snooze-grid-alarm">
             <button class="snooze-btn" data-snooze="1" data-alarm-id="${displayId}">1m</button>
             <button class="snooze-btn" data-snooze="5" data-alarm-id="${displayId}">5m</button>
@@ -4594,8 +4342,6 @@
     if (cancelDeleteBtn) cancelDeleteBtn.addEventListener('click', cancelDelete);
     const trashToggleBtn = document.getElementById('trash-toggle-btn');
     if (trashToggleBtn) trashToggleBtn.addEventListener('click', toggleViewTrash);
-    const peopleToggleBtn = document.getElementById('people-toggle-btn');
-    if (peopleToggleBtn) peopleToggleBtn.addEventListener('click', toggleViewPeople);
     const foldersToggleBtn = document.getElementById('folders-toggle-btn');
     if (foldersToggleBtn) foldersToggleBtn.addEventListener('click', toggleViewFolders);
     const importExcelBtn = document.getElementById('import-excel-btn');
@@ -4611,8 +4357,6 @@
     }
     const changeHistoryToggleBtn = document.getElementById('change-history-toggle-btn');
     if (changeHistoryToggleBtn) changeHistoryToggleBtn.addEventListener('click', toggleViewChangeHistory);
-    const topPriorityBtn = document.getElementById('top-priority-btn');
-    if (topPriorityBtn) topPriorityBtn.addEventListener('click', toggleTopButton);
     const praveenFolderToggleBtn = document.getElementById('praveen-folder-toggle-btn');
     if (praveenFolderToggleBtn) praveenFolderToggleBtn.addEventListener('click', togglePraveenButton);
     const sidebarPraveenToggle = document.getElementById('sidebar-praveen-toggle');
@@ -4666,12 +4410,6 @@
     if (confirmBulkSnoozeBtn) confirmBulkSnoozeBtn.addEventListener('click', confirmBulkSnooze);
     const cancelBulkSnoozeBtn = document.getElementById('cancel-bulk-snooze-btn');
     if (cancelBulkSnoozeBtn) cancelBulkSnoozeBtn.addEventListener('click', cancelBulkSnooze);
-    const bulkReopen = document.getElementById('bulk-reopen');
-    if (bulkReopen) bulkReopen.addEventListener('click', requestBulkMarkIncomplete);
-    const confirmUncheckBtn = document.getElementById('confirm-uncheck-btn');
-    if (confirmUncheckBtn) confirmUncheckBtn.addEventListener('click', confirmBulkMarkIncomplete);
-    const cancelUncheckBtn = document.getElementById('cancel-uncheck-btn');
-    if (cancelUncheckBtn) cancelUncheckBtn.addEventListener('click', cancelBulkMarkIncomplete);
     const bulkExport = document.getElementById('bulk-export');
     if (bulkExport) bulkExport.addEventListener('click', exportSelectedToExcel);
     const bulkApply = document.getElementById('bulk-apply');
@@ -4749,6 +4487,8 @@
      attaching a new listener to each of thousands of buttons on every redraw. */
   const delegatedClicks = [];
   function delegate(sel, fn) { delegatedClicks.push([sel, fn]); }
+  delegate('[data-now-set]', el => setNow(el.dataset.nowSet));
+  delegate('[data-now-jump]', el => jumpToNow(el.dataset.nowJump));
   delegate('#show-more-btn', () => { listLimit += LIST_PAGE; render(); });
   delegate('[data-popup-mode]', el => setPopupMode(el.dataset.popupMode));
   delegate('[data-group-filter]', el => setGroupFilter(el.dataset.groupFilter));
@@ -4757,7 +4497,6 @@
   delegate('[data-bump]', el => (() => { bumpAddTime(parseInt(el.dataset.bump, 10)); markSnoozeSelected(el); })());
   delegate('[data-bump-abs]', el => (() => { bumpAddTimeAbsolute(parseInt(el.dataset.bumpAbs, 10)); markSnoozeSelected(el); })());
   delegate('[data-add-priority]', el => (() => setAddPriority(parsePriorityChoice(el.dataset.p)))());
-  delegate('.check', el => (() => toggleDone(el.dataset.id))());
   delegate('[data-pick]', el => (() => togglePick(el.dataset.pick))());
   delegate('[data-priority-id]', el => (() => requestPriorityChange(el.dataset.priorityId, parsePriorityChoice(el.dataset.p)))());
   delegate('[data-folder-picker-toggle]', el => (() => toggleFolderPickerOpen(el.dataset.folderPickerToggle))());
@@ -4812,29 +4551,6 @@
   delegate('#folder-run-resume-cancel', () => { folderRunPausedAsk = null; render(); });
   delegate('[data-edit-folder]', el => (() => startEditFolder(el.dataset.editFolder))());
   delegate('[data-copy-id]', el => copyReminderText(el.dataset.copyId, el));
-  delegate('[data-wa-rid]', el => recordWaSent(el.dataset.waRid, el.dataset.waPid));
-  delegate('[data-wa-chooser]', el => toggleWaChooser(el.dataset.waChooser));
-  delegate('[data-person-toggle-context]', el => togglePersonForContext(el.dataset.personToggleContext, el.dataset.personToggleId));
-  delegate('[data-person-add]', () => addPerson());
-  delegate('[data-person-edit]', el => startEditPerson(el.dataset.personEdit));
-  delegate('[data-person-save]', el => savePerson(el.dataset.personSave));
-  delegate('[data-person-cancel]', () => { editingPersonId = null; newPersonError = ''; render(); });
-  delegate('[data-person-delete]', el => { pendingDeletePersonId = el.dataset.personDelete; render(); });
-  delegate('[data-person-delete-confirm]', () => confirmDeletePerson());
-  delegate('[data-person-delete-cancel]', () => { pendingDeletePersonId = null; render(); });
-  // Keep what's typed in the People form across background refreshes.
-  document.addEventListener('input', (e) => {
-    const id = e.target && e.target.id;
-    if (id === 'new-person-name') newPersonName = e.target.value;
-    else if (id === 'new-person-phone') newPersonPhone = e.target.value;
-    else if (id === 'edit-person-name') editPersonName = e.target.value;
-    else if (id === 'edit-person-phone') editPersonPhone = e.target.value;
-  });
-  document.addEventListener('keydown', (e) => {
-    if (e.key !== 'Enter' || !e.target) return;
-    if (e.target.id === 'new-person-name' || e.target.id === 'new-person-phone') addPerson();
-    else if ((e.target.id === 'edit-person-name' || e.target.id === 'edit-person-phone') && editingPersonId) savePerson(editingPersonId);
-  });
   delegate('[data-view-folder]', el => (() => viewFolderReminders(el.dataset.viewFolder))());
   delegate('[data-trash-pick]', el => (() => toggleTrashPick(el.dataset.trashPick))());
   delegate('[data-trash-restore]', el => (() => restoreFromTrash(el.dataset.trashRestore))());
