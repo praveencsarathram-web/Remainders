@@ -528,6 +528,20 @@
     padding: 4px 12px; border-radius: 14px; margin-bottom: 10px; background: var(--done-bg); color: var(--ink);
   }
   .popup-mode-badge.praveen { background: #FFE600; color: #000000; }
+  /* Read aloud */
+  .read-panel { border:1.5px solid var(--ember); border-radius:14px; padding:14px; margin:4px 0 16px; background:var(--ember-soft);
+    font-family:'IBM Plex Sans', -apple-system, system-ui, sans-serif; }
+  .read-panel .read-lab { font-size:11.5px; color:var(--muted); margin:0 0 6px; font-weight:600; }
+  .read-chip { border:1.5px solid var(--ember); background:#fff; color:var(--ember); border-radius:16px; padding:4px 11px;
+    font-size:12.5px; font-weight:700; cursor:pointer; font-family:inherit; }
+  .read-chip.on { background:var(--ember); color:#fff; }
+  .read-chip.tag { border-color:#000; color:#000; }
+  .read-chip.tag.on { background:#000; color:#fff; }
+  .read-speed { border:1px solid var(--line); background:#fff; color:#000; border-radius:8px; padding:4px 12px; font-size:12px; cursor:pointer; font-family:inherit; }
+  .read-speed.on { background:#4A67A1; color:#fff; border-color:#4A67A1; }
+  .read-btn { border:none; border-radius:20px; padding:9px 16px; font-size:13px; font-weight:700; cursor:pointer; font-family:inherit; }
+  .read-status { font-size:12.5px; color:#085041; margin:10px 0 0; min-height:18px; }
+  .reminder.reading-now { outline:3px solid var(--ember); outline-offset:-1px; background:#eafaf7; }
   /* NOW: one reminder you're working on right now (purple, used for nothing else) */
   .now-bar { display:flex; align-items:center; gap:8px; background:#EEEDFE; color:#3C3489; border:1.5px solid #534AB7;
     border-radius:10px; padding:8px 12px; font-size:13px; margin:0 0 12px; text-align:left; font-family:'IBM Plex Sans', -apple-system, system-ui, sans-serif; }
@@ -1032,6 +1046,214 @@
     }
     pendingJumpId = id;
     render();
+  }
+  /* ---------------- Read aloud ----------------
+     Reads due, unchecked reminders aloud, oldest due first.
+     Chips: a priority (1, 2P, 2, 3, 4, 5) reads due reminders with that
+     priority; PP / P read due reminders tagged PP / P; 1P reads due 1P
+     reminders plus every due reminder tagged PP or P. Several chips = any
+     of them. It remembers which ones it has read (per device), so Read
+     after Stop carries on where it left off; after the last one it goes
+     back to 1 and keeps going round until Stop. A reminder snoozed and due
+     again counts as new (its due time changed). */
+  const READ_OPTS = ['1P', '1', '2P', '2', '3', '4', '5', 'PP', 'P'];
+  const READ_PICKS_KEY = 'reminders_read_picks_v1';
+  const READ_DONE_KEY = 'reminders_read_done_v1';
+  const READ_SPEED_KEY = 'reminders_read_speed_v1';
+  function readLoad(key, fallback) { try { const v = JSON.parse(localStorage.getItem(key)); return v == null ? fallback : v; } catch (e) { return fallback; } }
+  function readSaveKey(key, v) { try { localStorage.setItem(key, JSON.stringify(v)); } catch (e) {} }
+  let readPanelOpen = false;
+  let readPicks = (readLoad(READ_PICKS_KEY, ['1P']) || []).filter(x => READ_OPTS.includes(x));
+  let readSpeed = [0.8, 1, 1.3].includes(readLoad(READ_SPEED_KEY, 1)) ? readLoad(READ_SPEED_KEY, 1) : 1;
+  let readDone = new Set(readLoad(READ_DONE_KEY, []));
+  let readRunning = false, readStopFlag = false, readCurrentId = null, readMsg = '', readLap = 1;
+  const readSupported = typeof window !== 'undefined' && 'speechSynthesis' in window && typeof SpeechSynthesisUtterance !== 'undefined';
+
+  function readKeyOf(r) { return r.id + '@' + (r.when || ''); }
+  function readMatches(r) {
+    const key = String(priorityKey(r.priority, r.folders));
+    const pp = inFolder(r, 'PP'), p = inFolder(r, 'P');
+    return readPicks.some(c => c === 'PP' ? pp : c === 'P' ? p : c === '1P' ? (key === '1P' || pp || p) : key === c);
+  }
+  function readQueue() {
+    return reminders
+      .filter(r => !r.trashed && !r.done && r.when && isDue(r) && readMatches(r))
+      .sort((a, b) => parseTime(a.when) - parseTime(b.when));
+  }
+  function saveReadDone() {
+    const live = new Set(reminders.map(readKeyOf));
+    readDone = new Set([...readDone].filter(k => live.has(k)));
+    readSaveKey(READ_DONE_KEY, [...readDone]);
+  }
+  function readLine(r, i, n) {
+    return `${i} of ${n}. Priority ${priorityKey(r.priority, r.folders)}. ${r.title}. Due since ${fmtTime(r.when)}.`;
+  }
+  // Pick an English voice if the device has one (falls back to default).
+  let readVoices = [];
+  function loadReadVoices() { try { readVoices = window.speechSynthesis.getVoices() || []; } catch (e) { readVoices = []; } }
+  if (readSupported) {
+    loadReadVoices();
+    try { window.speechSynthesis.addEventListener('voiceschanged', () => { loadReadVoices(); if (readPanelOpen && !readRunning) render(); }); } catch (e) {}
+  }
+  function pickReadVoice() {
+    if (!readVoices.length) loadReadVoices();
+    return readVoices.find(v => /^en[-_]IN/i.test(v.lang)) || readVoices.find(v => /^en[-_](GB|US)/i.test(v.lang) && v.localService)
+      || readVoices.find(v => /^en/i.test(v.lang)) || readVoices.find(v => v.default) || null;
+  }
+  // Browsers (Chrome especially) can drop an utterance that nothing holds
+  // on to, so its "end" never fires. Keep them here until they finish.
+  const readHeld = [];
+  // Speaks one line. Resolves {ok, started} when it finishes, is stopped
+  // or fails. started=false means the device never began speaking (no
+  // voice available / blocked), which we report instead of going silent.
+  function speakLine(text) {
+    return new Promise(resolve => {
+      let finished = false, started = false; let timer = null, startTimer = null;
+      const fin = ok => {
+        if (finished) return; finished = true; clearTimeout(timer); clearTimeout(startTimer);
+        const i = readHeld.indexOf(u); if (i >= 0) readHeld.splice(i, 1);
+        resolve({ ok, started });
+      };
+      let u;
+      try {
+        u = new SpeechSynthesisUtterance(text);
+        u.rate = readSpeed; u.volume = 1;
+        const v = pickReadVoice(); if (v) { u.voice = v; u.lang = v.lang; } else { u.lang = 'en-US'; }
+        u.onstart = () => { started = true; clearTimeout(startTimer); };
+        u.onend = () => { started = true; fin(true); };
+        u.onerror = e => fin(!!e && (e.error === 'interrupted' || e.error === 'canceled'));
+        readHeld.push(u);
+        const synth = window.speechSynthesis;
+        if (synth.paused) synth.resume();
+        synth.speak(u);
+        // If nothing starts within 4 s, the device isn't speaking.
+        startTimer = setTimeout(() => { if (!started && !(synth.speaking)) fin(false); }, 4000);
+        timer = setTimeout(() => fin(true), 8000 + text.length * 150 / readSpeed); // safety net
+      } catch (e) { fin(false); }
+    });
+  }
+  // Follow the card being read only when you're not using the screen:
+  // no tap, scroll or typing for 10 s, and no text box in use.
+  let readLastTouch = 0;
+  ['pointerdown', 'keydown', 'wheel', 'touchmove'].forEach(ev =>
+    document.addEventListener(ev, () => { readLastTouch = Date.now(); }, { passive: true, capture: true }));
+  function scrollToReading() {
+    const a = document.activeElement;
+    if (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT')) return;
+    if (Date.now() - readLastTouch < 10000) return;
+    const card = readCurrentId && document.querySelector(`[data-card-id="${readCurrentId}"]`);
+    if (card) card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+  // 2. Update only the panel and the outline while reading, never the whole
+  // screen, so searching / typing isn't disturbed.
+  function readUpdateUI() {
+    const st = document.querySelector('.read-status');
+    if (st) st.textContent = readStatusText();
+    const go = document.getElementById('read-go-btn');
+    if (go) go.textContent = readRunning ? '\ud83d\udd0a Reading\u2026' : '\u25b6 Read';
+    document.querySelectorAll('.reminder.reading-now').forEach(el => { if (el.dataset.cardId !== readCurrentId) el.classList.remove('reading-now'); });
+    const card = readCurrentId && document.querySelector(`[data-card-id="${readCurrentId}"]`);
+    if (card) card.classList.add('reading-now');
+    const tg = document.getElementById('read-toggle-btn');
+    if (tg) tg.classList.toggle('active', readPanelOpen || readRunning);
+  }
+  // 3. If the reminder being read is snoozed / checked / deleted, stop that
+  // line straight away and go on to the next one.
+  let readSkipFlag = false;
+  function readCheckCurrent() {
+    if (!readRunning || !readCurrentId || readSkipFlag) return;
+    if (!readQueue().some(r => r.id === readCurrentId)) {
+      readSkipFlag = true;
+      try { window.speechSynthesis.cancel(); } catch (e) {}
+    }
+  }
+  async function readAloudStart() {
+    if (readRunning) return;
+    if (!readSupported) { readMsg = 'This browser can\'t read aloud.'; render(); return; }
+    if (!readPicks.length) { readMsg = 'Pick at least one: 1P, 1, 2P, 2, 3, 4, 5, PP or P.'; render(); return; }
+    readRunning = true; readStopFlag = false; readMsg = '';
+    try { if (window.speechSynthesis.speaking || window.speechSynthesis.pending) window.speechSynthesis.cancel(); } catch (e) {}
+    let quickFails = 0;
+    while (!readStopFlag) {
+      const q = readQueue();
+      if (!q.length) { readMsg = 'No due reminders match your choice.'; await speakLine('No due reminders match your choice.'); break; }
+      const next = q.find(r => !readDone.has(readKeyOf(r)));
+      if (!next) {
+        // Every one read: go round again from 1.
+        readDone = new Set(); saveReadDone(); readLap++;
+        readMsg = 'All read. Starting again from 1\u2026'; readUpdateUI();
+        await speakLine('All read. Starting again from the top.');
+        continue;
+      }
+      const i = q.indexOf(next) + 1;
+      readCurrentId = next.id;
+      readMsg = `Reading ${i} of ${q.length}` + (readLap > 1 ? ` \u00b7 round ${readLap}` : '');
+      readUpdateUI(); scrollToReading();
+      const res = await speakLine(readLine(next, i, q.length));
+      if (readStopFlag) break;
+      if (readSkipFlag) { readSkipFlag = false; quickFails = 0; continue; } // it was snoozed mid-sentence
+      if (!res.ok || !res.started) {
+        if (++quickFails >= 2) {
+          readMsg = readVoices.length
+            ? 'Your device didn\'t start speaking. Check the volume, then tap \u25b6 Read again.'
+            : 'No voice is available here. Open this page in Chrome (Android/laptop) or Safari (iPhone) and check the volume.';
+          break;
+        }
+        continue; // try the same one once more
+      }
+      quickFails = 0;
+      readDone.add(readKeyOf(next)); saveReadDone();
+    }
+    readRunning = false; readCurrentId = null; readSkipFlag = false;
+    if (readStopFlag && !readMsg.startsWith('No due')) readMsg = '';
+    readUpdateUI();
+  }
+  function readAloudStop() {
+    readStopFlag = true;
+    try { window.speechSynthesis.cancel(); } catch (e) {}
+  }
+  function readStartOver() {
+    readAloudStop();
+    readDone = new Set(); readLap = 1; readMsg = ''; saveReadDone();
+    setTimeout(render, 30);
+  }
+  function toggleReadPick(c) {
+    readPicks = readPicks.includes(c) ? readPicks.filter(x => x !== c) : readPicks.concat([c]);
+    readSaveKey(READ_PICKS_KEY, readPicks);
+    readStartOver(); // new choice → start from 1
+  }
+  function setReadSpeed(v) { readSpeed = v; readSaveKey(READ_SPEED_KEY, v); render(); }
+  function readStatusText() {
+    if (readRunning && readCurrentId) {
+      const q = readQueue(); const i = q.findIndex(r => r.id === readCurrentId);
+      if (i >= 0) return `Reading ${i + 1} of ${q.length}` + (readLap > 1 ? ` \u00b7 round ${readLap}` : '');
+    }
+    if (readRunning || readMsg) return readMsg;
+    const q = readQueue();
+    if (!q.length) return readPicks.length ? 'No due reminders match your choice right now.' : 'Pick what to read.';
+    const doneCount = q.filter(r => readDone.has(readKeyOf(r))).length;
+    if (!doneCount) return `${q.length} due reminder${q.length === 1 ? '' : 's'} match. Read starts at 1.`;
+    const nextPos = q.findIndex(r => !readDone.has(readKeyOf(r))) + 1;
+    return `Paused \u00b7 ${doneCount} of ${q.length} read \u00b7 Read carries on at ${nextPos}.`;
+  }
+  function renderReadPanel() {
+    return `<div class="read-panel">
+      <p class="read-lab">Read these (due only) &middot; 1P also reads due PP and P</p>
+      <div style="display:flex; gap:5px; flex-wrap:wrap; margin-bottom:12px;">
+        ${READ_OPTS.map(o => `<button class="read-chip ${o === 'PP' || o === 'P' ? 'tag' : ''} ${readPicks.includes(o) ? 'on' : ''}" data-read-pick="${o}">${o}</button>`).join('')}
+      </div>
+      <p class="read-lab">Speed</p>
+      <div style="display:flex; gap:5px; margin-bottom:12px;">
+        ${[['Slow', 0.8], ['Normal', 1], ['Fast', 1.3]].map(([l, v]) => `<button class="read-speed ${readSpeed === v ? 'on' : ''}" data-read-speed="${v}">${l}</button>`).join('')}
+      </div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <button class="read-btn" id="read-go-btn" style="background:var(--ember); color:#fff; flex:1; min-width:120px;">${readRunning ? '\ud83d\udd0a Reading\u2026' : '\u25b6 Read'}</button>
+        <button class="read-btn" id="read-stop-btn" style="background:#fde8e8; color:#d32f2f;">&#9632; Stop</button>
+        <button class="read-btn" id="read-reset-btn" style="background:#e5eaf3; color:#4A67A1;">&#8634; Start over</button>
+      </div>
+      <p class="read-status">${escapeHtml(readStatusText())}</p>
+      <p style="font-size:11px; color:var(--muted); margin:4px 0 0;">${!readSupported ? 'Voice: not supported in this browser' : (pickReadVoice() ? 'Voice: ' + escapeHtml(pickReadVoice().name) : 'Voice: device default (no voice list yet)')}</p>
+    </div>`;
   }
   function dataPayload() { return { reminders, folders, changeHistory, people, settings }; }
 
@@ -3314,6 +3536,7 @@
     return 'r:' + (lockedAlarmId || '');
   }
   function render() {
+    if (readRunning) { readCheckCurrent(); setTimeout(readUpdateUI, 0); }
     if (renderScheduled) return;
     renderScheduled = true;
     requestAnimationFrame(() => { renderScheduled = false; renderNow(); });
@@ -3418,6 +3641,7 @@
           <div class="header-right-row">
             ${!viewingTrash && !viewingFolders && !viewingChangeHistory && visibleCount ? `<button class="search-toggle-btn ${showSearchBar ? 'active' : ''}" id="search-toggle-btn" title="${showSearchBar ? 'Hide search' : 'Search'}">\ud83d\udd0d</button>` : ''}
             ${!viewingTrash && !viewingFolders && !viewingChangeHistory && visibleCount ? `<button class="pill-btn select-toggle" id="select-toggle">${selectMode ? 'Cancel' : 'Select'}</button>` : ''}
+            <button class="pill-btn trash-toggle ${readPanelOpen || readRunning ? 'active' : ''}" id="read-toggle-btn" title="Read due reminders aloud">&#128266; Read aloud</button>
             ${!viewingTrash && !viewingFolders && !viewingChangeHistory && selectMode ? `<button class="pill-btn select-toggle" id="select-all-btn">Select all</button>` : ''}
             ${!viewingTrash && !viewingFolders && !viewingChangeHistory && selectMode ? `<button class="pill-btn select-toggle" id="deselect-all-btn">Deselect all</button>` : ''}
             <button class="pill-btn trash-toggle ${viewingTrash ? 'active' : ''}" id="trash-toggle-btn" title="Trash">&#128465; Trash${trashCount ? ` (${trashCount})` : ''}</button>
@@ -3430,6 +3654,7 @@
           </div>
         </div>
       </div>
+      ${readPanelOpen ? renderReadPanel() : ''}
       ${!viewingFolders && !viewingChangeHistory ? `<p class="subtitle">A quiet place to keep track of what's next.</p>` : ''}
       ${!viewingFolders && !viewingChangeHistory ? `<p class="desktop-greeting">${getGreeting()}</p>` : ''}
 
@@ -3771,7 +3996,7 @@
     }
 
     return `
-      <div class="reminder p${priority} ${r.done ? 'done' : ''} ${picked ? 'picked' : ''} ${isNow(r.id) ? 'is-now' : ''}" data-card-id="${r.id}">
+      <div class="reminder p${priority} ${r.done ? 'done' : ''} ${picked ? 'picked' : ''} ${isNow(r.id) ? 'is-now' : ''} ${readCurrentId === r.id ? 'reading-now' : ''}" data-card-id="${r.id}">
         ${selectMode
           ? `<div class="pick-box ${picked ? 'checked' : ''}" data-pick="${r.id}" title="${picked ? 'Unselect' : 'Select'}">${checkIcon()}</div>`
           : `<div class="check ${r.done ? 'checked' : ''}" data-check-id="${r.id}" title="${r.done ? 'Uncheck' : 'Check'}">${checkIcon()}</div>`}
@@ -4547,6 +4772,12 @@
      attaching a new listener to each of thousands of buttons on every redraw. */
   const delegatedClicks = [];
   function delegate(sel, fn) { delegatedClicks.push([sel, fn]); }
+  delegate('#read-toggle-btn', () => { readPanelOpen = !readPanelOpen; render(); });
+  delegate('[data-read-pick]', el => toggleReadPick(el.dataset.readPick));
+  delegate('[data-read-speed]', el => setReadSpeed(parseFloat(el.dataset.readSpeed)));
+  delegate('#read-go-btn', () => readAloudStart());
+  delegate('#read-stop-btn', () => readAloudStop());
+  delegate('#read-reset-btn', () => readStartOver());
   delegate('[data-now-set]', el => setNow(el.dataset.nowSet));
   delegate('[data-now-jump]', el => jumpToNow(el.dataset.nowJump));
   delegate('#show-more-btn', () => { listLimit += LIST_PAGE; render(); });
@@ -4697,6 +4928,7 @@
   // this both re-checks what's due and pulls any changes made elsewhere
   // while this device was asleep.
   document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible' && readRunning) readAloudStop();
     if (document.visibilityState === 'visible') {
       if (!accessToken) ensureConnected();
       pullFromDrive().then(() => checkDue()).catch(() => checkDue());
