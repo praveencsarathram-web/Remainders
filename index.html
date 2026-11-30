@@ -528,6 +528,14 @@
     padding: 4px 12px; border-radius: 14px; margin-bottom: 10px; background: var(--done-bg); color: var(--ink);
   }
   .popup-mode-badge.praveen { background: #FFE600; color: #000000; }
+  /* RA tab in the group popup */
+  .ra-ctl { display:flex; align-items:center; gap:8px; background:var(--ember-soft); border:1px solid #c9ece6; border-radius:12px;
+    padding:8px 10px; font-size:12.5px; color:#085041; text-align:left; }
+  .ra-lbl { display:inline-block; font-size:10.5px; font-weight:700; border-radius:6px; padding:1px 6px; margin-left:6px; vertical-align:2px;
+    text-decoration:none; background-image:none; }
+  .ra-reading { background:var(--ember); color:#fff; }
+  .ra-next { background:#e5eaf3; color:#4A67A1; }
+  .ra-done { background:#e7efe9; color:#0F6E56; }
   /* Read aloud */
   .read-panel { border:1.5px solid var(--ember); border-radius:14px; padding:14px; margin:4px 0 16px; background:var(--ember-soft);
     font-family:'IBM Plex Sans', -apple-system, system-ui, sans-serif; }
@@ -970,7 +978,18 @@
     }
     return true;
   }
+  // RA tab in the group popup: what Read aloud is reading + the last 9 it
+  // read. Chosen per device (not synced, unlike All / 1 / ✕).
+  const GROUP_RA_KEY = 'reminders_group_ra_v1';
+  let groupRA = (() => { try { return localStorage.getItem(GROUP_RA_KEY) === '1'; } catch (e) { return false; } })();
+  function setGroupRA(on) {
+    groupRA = !!on;
+    try { localStorage.setItem(GROUP_RA_KEY, groupRA ? '1' : '0'); } catch (e) {}
+    groupEditId = null; alarmEditing = false; alarmEditFolders = null;
+    render();
+  }
   function setGroupFilter(f) {
+    if (groupRA) { groupRA = false; try { localStorage.setItem(GROUP_RA_KEY, '0'); } catch (e) {} if (f === settings.groupFilter) { render(); return; } }
     if (!GROUP_FILTERS.includes(f) || f === settings.groupFilter) return;
     settings = Object.assign(cleanSettings(settings), { groupFilter: f, groupFilterUpdated: Date.now() });
     groupIds = null; groupUndo = null; // rebuild the group straight away
@@ -1066,6 +1085,12 @@
   let readPicks = (readLoad(READ_PICKS_KEY, ['1P']) || []).filter(x => READ_OPTS.includes(x));
   let readSpeed = [0.8, 1, 1.3].includes(readLoad(READ_SPEED_KEY, 1)) ? readLoad(READ_SPEED_KEY, 1) : 1;
   let readDone = new Set(readLoad(READ_DONE_KEY, []));
+  const READ_HISTORY_KEY = 'reminders_read_history_v1';
+  let readHistory = (readLoad(READ_HISTORY_KEY, []) || []).filter(h => h && h.id); // newest first
+  function noteRead(r) {
+    readHistory = [{ id: r.id, at: Date.now() }].concat(readHistory.filter(h => h.id !== r.id)).slice(0, 50);
+    readSaveKey(READ_HISTORY_KEY, readHistory);
+  }
   let readRunning = false, readStopFlag = false, readCurrentId = null, readMsg = '', readLap = 1;
   const readSupported = typeof window !== 'undefined' && 'speechSynthesis' in window && typeof SpeechSynthesisUtterance !== 'undefined';
 
@@ -1088,6 +1113,131 @@
   // Only the reminder's own text is spoken; number, priority and due time
   // are shown in the panel instead.
   function readLine(r) { return String(r.title || '').trim() || 'Untitled reminder'; }
+
+  /* ---- Google voice (plays as real audio, so it keeps going with the
+     phone locked, like a podcast, with controls on the lock screen) ----
+     Uses Google Cloud Text-to-Speech with an API key saved on this device
+     only (restrict the key to this website + the Text-to-Speech API). */
+  const READ_ENGINE_KEY = 'reminders_read_engine_v1';
+  const TTS_KEY_KEY = 'reminders_tts_key_v1';
+  const TTS_VOICE_KEY = 'reminders_tts_voice_v1';
+  const TTS_VOICES = [
+    ['en-IN-Wavenet-D', 'Indian English, female'],
+    ['en-IN-Wavenet-B', 'Indian English, male'],
+    ['en-GB-Wavenet-A', 'British English, female'],
+    ['en-GB-Wavenet-B', 'British English, male'],
+    ['en-US-Wavenet-F', 'American English, female']
+  ];
+  let readEngine = readLoad(READ_ENGINE_KEY, 'device') === 'google' ? 'google' : 'device';
+  let ttsKey = (() => { try { return localStorage.getItem(TTS_KEY_KEY) || ''; } catch (e) { return ''; } })();
+  let ttsVoice = readLoad(TTS_VOICE_KEY, TTS_VOICES[0][0]);
+  if (!TTS_VOICES.some(v => v[0] === ttsVoice)) ttsVoice = TTS_VOICES[0][0];
+  let ttsNote = '';
+  const ttsCache = new Map();      // text|voice|speed -> data: URL of the MP3
+  const ttsInflight = new Map();
+  function readUsingGoogle() { return readEngine === 'google' && !!ttsKey; }
+  function ttsCacheKey(text) { return ttsVoice + '|' + readSpeed + '|' + text; }
+  function ttsGet(text) {
+    const k = ttsCacheKey(text);
+    if (ttsCache.has(k)) return Promise.resolve(ttsCache.get(k));
+    if (ttsInflight.has(k)) return ttsInflight.get(k);
+    const pr = (async () => {
+      let res;
+      try {
+        res = await fetch('https://texttospeech.googleapis.com/v1/text:synthesize?key=' + encodeURIComponent(ttsKey), {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ input: { text }, voice: { languageCode: ttsVoice.slice(0, 5), name: ttsVoice },
+                                 audioConfig: { audioEncoding: 'MP3', speakingRate: readSpeed } })
+        });
+      } catch (e) { throw new Error('no internet connection to Google'); }
+      let body = null; try { body = await res.json(); } catch (e) {}
+      if (!res.ok || !body || !body.audioContent) {
+        const m = body && body.error && body.error.message;
+        throw new Error((m || ('HTTP ' + res.status)).slice(0, 160));
+      }
+      const url = 'data:audio/mpeg;base64,' + body.audioContent;
+      if (ttsCache.size > 400) ttsCache.delete(ttsCache.keys().next().value);
+      ttsCache.set(k, url);
+      return url;
+    })();
+    ttsInflight.set(k, pr);
+    pr.then(() => ttsInflight.delete(k), () => ttsInflight.delete(k));
+    return pr;
+  }
+  let readAudio = null;
+  function readAudioEl() {
+    if (!readAudio) { readAudio = new Audio(); readAudio.preload = 'auto'; }
+    return readAudio;
+  }
+  // A tiny silent clip played straight from the Read tap, so phones (iPhone
+  // especially) allow the following clips to play on their own.
+  function silentWavUrl() {
+    const n = 1600, b = new Uint8Array(44 + n), dv = new DataView(b.buffer);
+    const str = (o, t) => { for (let i = 0; i < t.length; i++) b[o + i] = t.charCodeAt(i); };
+    str(0, 'RIFF'); dv.setUint32(4, 36 + n, true); str(8, 'WAVE'); str(12, 'fmt ');
+    dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
+    dv.setUint32(24, 8000, true); dv.setUint32(28, 8000, true); dv.setUint16(32, 1, true); dv.setUint16(34, 8, true);
+    str(36, 'data'); dv.setUint32(40, n, true); b.fill(128, 44);
+    let bin = ''; for (let i = 0; i < b.length; i++) bin += String.fromCharCode(b[i]);
+    return 'data:audio/wav;base64,' + btoa(bin);
+  }
+  function unlockReadAudio() {
+    try { const a = readAudioEl(); a.src = silentWavUrl(); const pr = a.play(); if (pr && pr.catch) pr.catch(() => {}); } catch (e) {}
+  }
+  let readAudioStopCurrent = null;
+  // Plays one reminder through Google. Same result shape as speakLine.
+  async function playLine(text) {
+    let url;
+    try { url = await ttsGet(text); }
+    catch (e) { return { ok: false, started: false, fatal: 'Google voice: ' + e.message }; }
+    if (readStopFlag || readSkipFlag || readNextFlag) return { ok: false, started: false };
+    return new Promise(resolve => {
+      const a = readAudioEl(); let done = false;
+      const fin = (ok, started) => { if (done) return; done = true; a.onended = null; a.onerror = null; readAudioStopCurrent = null; resolve({ ok, started }); };
+      readAudioStopCurrent = () => { try { a.pause(); } catch (e) {} fin(false, true); };
+      a.onended = () => fin(true, true);
+      a.onerror = () => fin(false, false);
+      a.src = url;
+      try { const pr = a.play(); if (pr && pr.catch) pr.catch(() => fin(false, false)); } catch (e) { fin(false, false); }
+    });
+  }
+  function readSay(text) { return readUsingGoogle() ? playLine(text) : speakLine(text); }
+  // Lock-screen controls and the title shown there.
+  let readNextFlag = false;
+  function readMediaSession(r, i, n) {
+    if (!('mediaSession' in navigator)) return;
+    try {
+      if (r && typeof MediaMetadata !== 'undefined') {
+        navigator.mediaSession.metadata = new MediaMetadata({ title: r.title, artist: `Reminders \u00b7 ${i} of ${n}`, album: 'Read aloud' });
+      }
+      navigator.mediaSession.playbackState = readRunning ? 'playing' : 'paused';
+    } catch (e) {}
+  }
+  if ('mediaSession' in navigator) {
+    const on = (a, f) => { try { navigator.mediaSession.setActionHandler(a, f); } catch (e) {} };
+    on('play', () => readAloudStart());
+    on('pause', () => { readResumeOnShow = false; readAloudStop(); });
+    on('stop', () => { readResumeOnShow = false; readAloudStop(); });
+    on('nexttrack', () => { if (readRunning) { readNextFlag = true; try { window.speechSynthesis.cancel(); } catch (e) {} if (readAudioStopCurrent) readAudioStopCurrent(); } });
+  }
+  function setReadEngine(e) { readEngine = e; readSaveKey(READ_ENGINE_KEY, e); ttsNote = ''; render(); }
+  function saveTtsKey() {
+    const el = document.getElementById('tts-key-input');
+    ttsKey = el ? el.value.trim() : '';
+    try { ttsKey ? localStorage.setItem(TTS_KEY_KEY, ttsKey) : localStorage.removeItem(TTS_KEY_KEY); } catch (e) {}
+    ttsCache.clear();
+    ttsNote = ttsKey ? 'Key saved on this device. Tap Test voice.' : 'Key removed.';
+    render();
+  }
+  function setTtsVoice(v) { ttsVoice = v; readSaveKey(TTS_VOICE_KEY, v); render(); }
+  async function testTtsVoice() {
+    if (!ttsKey) { ttsNote = 'Paste your Google key first, then Save.'; render(); return; }
+    unlockReadAudio();
+    ttsNote = 'Testing\u2026'; render();
+    const res = await playLine('Google voice is working. Your reminders will keep reading with the screen locked.');
+    ttsNote = res.fatal ? res.fatal : (res.ok ? 'Google voice works on this device.' : 'Could not play the sound. Check the volume and tap Test voice again.');
+    render();
+  }
 
   // Pick an English voice if the device has one (falls back to default).
   let readVoices = [];
@@ -1147,7 +1297,14 @@
   }
   // 2. Update only the panel and the outline while reading, never the whole
   // screen, so searching / typing isn't disturbed.
+  let readRAKey = '';
   function readUpdateUI() {
+    // RA tab open: redraw it when the reading moves on (popup only, so the
+    // main page's search box etc. is untouched).
+    if (groupRA && popupStyle === 'group' && document.querySelector('[data-ra-view]')) {
+      const k = readRunning + '|' + readCurrentId + '|' + (readHistory[0] ? readHistory[0].id + readHistory[0].at : '');
+      if (k !== readRAKey) { readRAKey = k; render(); return; }
+    }
     const st = document.querySelector('.read-status');
     if (st) st.textContent = readStatusText();
     const go = document.getElementById('read-go-btn');
@@ -1166,17 +1323,21 @@
     if (!readQueue().some(r => r.id === readCurrentId)) {
       readSkipFlag = true;
       try { window.speechSynthesis.cancel(); } catch (e) {}
+      if (readAudioStopCurrent) readAudioStopCurrent();
     }
   }
   async function readAloudStart() {
+    if (readEngine === 'google' && ttsKey) unlockReadAudio(); // must happen right in the tap
     if (readRunning) {
       if (!readStopFlag) return;
       await new Promise(res => { const t = setInterval(() => { if (!readRunning) { clearInterval(t); res(); } }, 50); });
     }
-    if (!readSupported) { readMsg = 'This browser can\'t read aloud.'; render(); return; }
+    if (readEngine === 'google' && !ttsKey) { readMsg = 'Add your Google key below (or switch to Device voice).'; render(); return; }
+    if (!readUsingGoogle() && !readSupported) { readMsg = 'This browser can\'t read aloud.'; render(); return; }
     if (!readPicks.length) { readMsg = 'Pick at least one: 1P, 1, 2P, 2, 3, 4, 5, PP or P.'; render(); return; }
     readRunning = true; readStopFlag = false; readMsg = '';
-    try { if (window.speechSynthesis.speaking || window.speechSynthesis.pending) window.speechSynthesis.cancel(); } catch (e) {}
+    try { if (readSupported && (window.speechSynthesis.speaking || window.speechSynthesis.pending)) window.speechSynthesis.cancel(); } catch (e) {}
+    readNextFlag = false;
     let quickFails = 0;
     while (!readStopFlag) {
       const q = readQueue();
@@ -1191,13 +1352,22 @@
       const i = q.indexOf(next) + 1;
       readCurrentId = next.id;
       readMsg = `Reading ${i} of ${q.length}` + (readLap > 1 ? ` \u00b7 round ${readLap}` : '');
-      readUpdateUI(); scrollToReading();
-      const res = await speakLine(readLine(next));
+      readUpdateUI(); scrollToReading(); readMediaSession(next, i, q.length);
+      if (readUsingGoogle()) {
+        // Get the next two ready while this one plays, so there's no gap
+        // (and no network wait) when the phone is locked.
+        q.filter(r => r !== next && !readDone.has(readKeyOf(r))).slice(0, 2).forEach(r => ttsGet(readLine(r)).catch(() => {}));
+      }
+      const res = await readSay(readLine(next));
       if (readStopFlag) break;
       if (readSkipFlag) { readSkipFlag = false; quickFails = 0; continue; } // it was snoozed mid-sentence
+      if (readNextFlag) { readNextFlag = false; quickFails = 0; readDone.add(readKeyOf(next)); saveReadDone(); noteRead(next); continue; } // lock-screen "next"
+      if (res.fatal) { readMsg = res.fatal; break; }
       if (!res.ok || !res.started) {
         if (++quickFails >= 2) {
-          readMsg = readVoices.length
+          readMsg = readUsingGoogle()
+            ? 'The phone didn\'t play the sound. Check the volume, then tap \u25b6 Read again.'
+            : readVoices.length
             ? 'Your device didn\'t start speaking. Check the volume, then tap \u25b6 Read again.'
             : 'No voice is available here. Open this page in Chrome (Android/laptop) or Safari (iPhone) and check the volume.';
           break;
@@ -1205,15 +1375,17 @@
         continue; // try the same one once more
       }
       quickFails = 0;
-      readDone.add(readKeyOf(next)); saveReadDone();
+      readDone.add(readKeyOf(next)); saveReadDone(); noteRead(next);
     }
-    readRunning = false; readCurrentId = null; readSkipFlag = false;
+    readRunning = false; readCurrentId = null; readSkipFlag = false; readNextFlag = false;
+    readMediaSession(null);
     if (readStopFlag && !readMsg.startsWith('No due')) readMsg = '';
     readUpdateUI();
   }
   function readAloudStop() {
     readStopFlag = true;
     try { window.speechSynthesis.cancel(); } catch (e) {}
+    if (readAudioStopCurrent) readAudioStopCurrent();
   }
   // Phones cut a web page's voice when you switch apps or lock the screen,
   // so there we pause (keeping the place) and carry on when you come back.
@@ -1260,7 +1432,28 @@
         <button class="read-btn" id="read-reset-btn" style="background:#e5eaf3; color:#4A67A1;">&#8634; Start over</button>
       </div>
       <p class="read-status">${escapeHtml(readStatusText())}</p>
-      <p style="font-size:11px; color:var(--muted); margin:4px 0 0;">${!readSupported ? 'Voice: not supported in this browser' : (pickReadVoice() ? 'Voice: ' + escapeHtml(pickReadVoice().name) : 'Voice: device default (no voice list yet)')}</p>
+      <p style="font-size:11px; color:var(--muted); margin:4px 0 0;">${readUsingGoogle()
+        ? 'Voice: Google \u00b7 ' + escapeHtml((TTS_VOICES.find(v => v[0] === ttsVoice) || [0, ttsVoice])[1]) + ' \u00b7 keeps reading with the screen locked'
+        : (!readSupported ? 'Voice: not supported in this browser' : (pickReadVoice() ? 'Voice: ' + escapeHtml(pickReadVoice().name) + ' \u00b7 phone: stops when the screen locks' : 'Voice: device default (no voice list yet)'))}</p>
+      <p class="read-lab" style="margin-top:14px;">Voice</p>
+      <div style="display:flex; gap:5px; flex-wrap:wrap; margin-bottom:${readEngine === 'google' ? '10px' : '0'};">
+        <button class="read-speed ${readEngine === 'device' ? 'on' : ''}" data-read-engine="device">Device voice</button>
+        <button class="read-speed ${readEngine === 'google' ? 'on' : ''}" data-read-engine="google">Google voice (screen locked OK)</button>
+      </div>
+      ${readEngine === 'google' ? `
+        <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+          <input type="password" id="tts-key-input" placeholder="Paste your Google API key" value="${escapeHtml(ttsKey)}" autocomplete="off"
+            style="flex:1; min-width:180px; padding:8px 10px; border:1px solid var(--line); border-radius:8px; font-size:14px; font-family:inherit;" />
+          <button class="read-speed" id="tts-key-save">Save</button>
+        </div>
+        <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-top:8px;">
+          <select id="tts-voice-select" style="padding:7px 8px; border:1px solid var(--line); border-radius:8px; font-size:13px; font-family:inherit; background:#fff;">
+            ${TTS_VOICES.map(([v, l]) => `<option value="${v}" ${v === ttsVoice ? 'selected' : ''}>${l}</option>`).join('')}
+          </select>
+          <button class="read-speed" id="tts-test-btn">Test voice</button>
+        </div>
+        ${ttsNote ? `<p style="font-size:12px; color:#085041; margin:8px 0 0;">${escapeHtml(ttsNote)}</p>` : ''}
+        <p style="font-size:11px; color:var(--muted); margin:8px 0 0;">The key is saved on this device only. Enter it once on each phone or laptop.</p>` : ''}
     </div>`;
   }
   function dataPayload() { return { reminders, folders, changeHistory, people, settings }; }
@@ -3230,7 +3423,7 @@
       </div>`;
   }
   function editFromGroup(id) {
-    if (!alarmQueue.includes(id)) return;
+    if (!alarmQueue.includes(id) && !(groupRA && reminders.some(x => x.id === id && !x.trashed))) return;
     groupEditId = id;
     lockedAlarmId = id;
     editFromAlarm(id);
@@ -3274,6 +3467,80 @@
     const on = folderListOf(r.folders).includes(tag);
     return `<button data-group-tag="${tag}" data-group-tag-id="${r.id}" title="${on ? 'Remove ' + tag : 'Add ' + tag}" style="border:1.5px solid ${on ? TAG_BLUE_FILL : 'var(--line)'}; background:${on ? TAG_BLUE_FILL : 'transparent'}; color:${on ? '#ffffff' : 'var(--muted)'}; border-radius:12px; padding:3px 12px; font-size:12px; font-weight:700; cursor:pointer; font-family:inherit;">${tag}</button>`;
   }
+  // One row of the group popup (also used by the RA tab).
+  function groupRowHtml(r, gfNow, raLabel, raCur) {
+      const fl = folderListOf(r.folders);
+      const label = groupPriorityLabel(r);
+      const base = r.priority || 3;
+      const isTag = fl.includes('P') || fl.includes('PP');
+      const color = isTag ? TAG_BLUE : (base === 1 ? '#FF0000' : PRIORITY_META[base]);
+      const tagLine = isTag ? ` &middot; 1P${fl.includes('P') ? ' + P' : ''}${fl.includes('PP') ? ' + PP' : ''}` : '';
+      const step = groupNextStep(r);
+      return `
+        <div ${raCur ? `data-ra-current="${r.id}" ` : ''}style="display:flex; align-items:flex-start; gap:10px; padding:9px ${raCur ? '6px' : '2px'}; border-bottom:1px solid var(--line); text-align:left; ${raCur ? 'outline:2px solid var(--ember); outline-offset:-2px; background:#eafaf7; border-radius:10px;' : ''}">
+          <span style="flex:0 0 auto; min-width:34px; height:28px; margin-top:2px; border-radius:14px; border:2px solid ${isTag ? TAG_BLUE_FILL : color}; color:${color}; ${isTag ? `background:${TAG_BLUE_SOFT};` : ''} font-size:12px; font-weight:700; display:flex; align-items:center; justify-content:center; padding:0 4px;">${escapeHtml(label)}</span>
+          <span style="flex:1; min-width:0;">
+            <span style="display:block; font-size:14px; ${base === 1 ? 'color:#FF0000;' : ''} ${reminderTitleStyle(r)} overflow-wrap:anywhere;">${escapeHtml(r.title)}${nowTagHtml(r.id)}${raLabel || ''}</span>
+            <span style="display:block; font-size:11.5px; color:var(--muted);">Was due ${fmtTime(r.when)}${tagLine}${r.groupFirst ? ' &middot; \u2715 marked' : ''}</span>
+            <span style="display:flex; gap:6px; margin-top:6px; flex-wrap:wrap;">
+              ${nowBtnHtml(r.id)}
+              ${groupTagChip(r, 'PP')}
+              ${groupTagChip(r, 'P')}
+              <button data-group-down="${r.id}" ${step ? '' : 'disabled'} title="${step ? 'Downgrade to ' + step : 'Already the lowest priority'}" style="border:1px solid var(--line); background:var(--card); color:var(--ink); border-radius:12px; padding:3px 12px; font-size:12px; font-weight:600; cursor:${step ? 'pointer' : 'default'}; ${step ? '' : 'opacity:0.4;'} font-family:inherit;">&#8595; ${step || 'lowest'}</button>
+              ${[[15, '15m'], [30, '30m'], [60, '1h'], [120, '2h']].map(([m, lbl]) => `<button data-group-one-min="${m}" data-group-one-id="${r.id}" title="Snooze this one for ${lbl}" style="border:1px solid var(--line); background:var(--card); color:var(--ink); border-radius:12px; padding:3px 10px; font-size:12px; font-weight:600; cursor:pointer; font-family:inherit;">${lbl}</button>`).join('')}
+              <button data-group-four-am-ask="${r.id}" title="Snooze this one to the next 4 AM" style="border:1px solid var(--line); background:var(--card); color:var(--ink); border-radius:12px; padding:3px 12px; font-size:12px; font-weight:600; cursor:pointer; font-family:inherit;">4 AM</button>
+            </span>
+          </span>
+          <span style="flex:0 0 auto; display:flex; flex-direction:column; align-items:center; gap:6px;">
+            <button data-group-remove="${r.id}" title="Out of this group (back in 5 min)" aria-label="Out of this group" style="border:none; background:#fde8e8; color:#c62828; border-radius:8px; width:32px; height:30px; font-size:15px; cursor:pointer;">&#10005;</button>
+            ${gfNow === 'x' ? `<button data-group-unmark-ask="${r.id}" title="Remove from the ✕ list (rejoins the normal group in 5 min)" style="border:1px solid #1D9E75; background:var(--card); color:#0F6E56; border-radius:8px; padding:3px 6px; font-size:11px; font-weight:600; cursor:pointer; font-family:inherit;">Remove</button>` : ''}
+            <button data-group-edit="${r.id}" title="Edit this reminder" style="border:1px solid var(--line); background:var(--card); color:var(--ink); border-radius:8px; padding:3px 6px; font-size:11px; font-weight:600; cursor:pointer; font-family:inherit; width:100%;">Edit</button>
+            <button data-group-delete-ask="${r.id}" title="Delete this reminder (moves to Trash)" aria-label="Delete reminder" style="border:1px solid #f3b4b4; background:var(--card); color:#c62828; border-radius:8px; padding:3px 6px; font-size:11px; font-weight:600; cursor:pointer; font-family:inherit;">Delete</button>
+          </span>
+        </div>`;
+  }
+  // RA tab: top = being read now (or "Up next" when stopped), then the last
+  // 9 read, newest first. Read ones that are no longer due drop off.
+  function renderGroupRA(badge, footer, gfNow) {
+    const byId = new Map(reminders.map(x => [x.id, x]));
+    const started = readRunning || readHistory.length > 0;
+    let top = null, topLabel = '';
+    if (readRunning && readCurrentId && byId.get(readCurrentId)) {
+      top = byId.get(readCurrentId);
+      topLabel = '<span class="ra-lbl ra-reading">&#128266; Reading</span>';
+    } else if (started) {
+      const q = readQueue();
+      top = q.find(r => !readDone.has(readKeyOf(r))) || q[0] || null;
+      if (top) topLabel = '<span class="ra-lbl ra-next">Up next</span>';
+    }
+    const seen = new Set(top ? [top.id] : []);
+    const readRows = [];
+    for (const h of readHistory) {
+      if (readRows.length >= 9) break;
+      const r = byId.get(h.id);
+      if (!r || r.trashed || r.done || !r.when || !isDue(r) || seen.has(r.id)) continue;
+      seen.add(r.id); readRows.push(r);
+    }
+    const list = (top ? [groupRowHtml(top, gfNow, topLabel, true)] : [])
+      .concat(readRows.map(r => groupRowHtml(r, gfNow, '<span class="ra-lbl ra-done">&#10003; Read</span>', false)));
+    const ctl = `<div class="ra-ctl"><span style="flex:1; min-width:0;">${escapeHtml(readStatusText() || 'Read aloud')}</span>
+      <button class="read-btn" data-ra-go="1" style="background:var(--ember); color:#fff; padding:6px 12px; font-size:12px;">&#9654; Read</button>
+      <button class="read-btn" data-ra-stop="1" style="background:#fde8e8; color:#d32f2f; padding:6px 12px; font-size:12px;">&#9632; Stop</button></div>`;
+    return `
+      <div class="alarm-overlay">
+        <div class="alarm-card" style="max-width:460px;" data-ra-view="1">
+          ${nowBarHtml(false)}
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
+            <span style="font-size:12px; color:var(--muted);">Show in group</span>
+            <span style="font-size:14px; font-weight:700;">Group &middot; ${list.length}</span>
+          </div>
+          ${badge}
+          <div style="margin-top:10px;">${ctl}</div>
+          ${list.length ? `<div style="margin:6px 0 12px;">${list.join('')}</div>` : `<p class="alarm-time" style="margin:22px 0;">Nothing read yet</p>`}
+          ${footer}
+        </div>
+      </div>`;
+  }
   function renderGroupAlarm() {
     const ids = ensureGroup();
     // Tabs: All · 1 · ✕ (replace the "Popups: …" badge on this screen;
@@ -3284,15 +3551,16 @@
       const n = alarmQueue.filter(id => byIdAll.has(id) && groupFilterMatches(byIdAll.get(id))).length;
       settings.groupFilter = keep; return n; };
     const badge = `<div style="display:flex; gap:4px; background:var(--soft, #eef6f3); border-radius:10px; padding:4px; flex:1 1 100%;">${GROUP_FILTERS.map(f => {
-      const on = f === gfNow;
+      const on = !groupRA && f === gfNow;
       return `<button data-group-filter="${f}" style="flex:1; border:none; border-radius:8px; padding:7px 0; font-size:13px; font-weight:700; cursor:pointer; font-family:inherit; background:${on ? 'var(--ember)' : 'transparent'}; color:${on ? '#ffffff' : 'var(--muted)'};">${GROUP_FILTER_LABELS[f]}<span style="font-size:11px; margin-left:4px; opacity:0.85;">${countFor(f)}</span></button>`;
-    }).join('')}</div>`;
+    }).join('')}<button data-group-ra="1" title="What Read aloud is reading" style="flex:1; border:none; border-radius:8px; padding:7px 0; font-size:13px; font-weight:700; cursor:pointer; font-family:inherit; background:${groupRA ? 'var(--ember)' : 'transparent'}; color:${groupRA ? '#ffffff' : 'var(--muted)'};">RA${readRunning ? ' &#128266;' : ''}</button></div>`;
     const matchingQueued = alarmQueue.filter(id => byIdAll.has(id) && groupFilterMatches(byIdAll.get(id))).length;
     const undoBtn = groupUndo ? `<button class="alarm-dismiss-btn" id="group-undo-btn" style="margin-top:12px; width:100%; border:1px solid var(--ember); color:var(--ember);">&#8592; Previous (undo last)</button>` : '';
     const footer = `
       ${undoBtn}
       <button class="alarm-dismiss-btn" id="group-to-regular" style="margin-top:10px; width:100%;">Switch to regular popup</button>
       <button class="alarm-dismiss-btn" id="pause-alerts-btn" style="margin-top:10px; width:100%;">Pause all alert popups</button>`;
+    if (groupRA) return renderGroupRA(badge, footer, gfNow);
     if (!ids) {
       // Everything left is on its 5-minute break from the group.
       return `
@@ -3313,39 +3581,7 @@
     const byId = new Map(reminders.map(x => [x.id, x]));
     const held = alarmQueue.filter(id => !ids.includes(id) && isGroupHeld(id) && byId.has(id) && groupFilterMatches(byId.get(id))).length;
     const after = matchingQueued - ids.length - held;
-    const rows = ids.map(id => {
-      const r = byId.get(id);
-      if (!r) return '';
-      const fl = folderListOf(r.folders);
-      const label = groupPriorityLabel(r);
-      const base = r.priority || 3;
-      const isTag = fl.includes('P') || fl.includes('PP');
-      const color = isTag ? TAG_BLUE : (base === 1 ? '#FF0000' : PRIORITY_META[base]);
-      const tagLine = isTag ? ` &middot; 1P${fl.includes('P') ? ' + P' : ''}${fl.includes('PP') ? ' + PP' : ''}` : '';
-      const step = groupNextStep(r);
-      return `
-        <div style="display:flex; align-items:flex-start; gap:10px; padding:9px 2px; border-bottom:1px solid var(--line); text-align:left;">
-          <span style="flex:0 0 auto; min-width:34px; height:28px; margin-top:2px; border-radius:14px; border:2px solid ${isTag ? TAG_BLUE_FILL : color}; color:${color}; ${isTag ? `background:${TAG_BLUE_SOFT};` : ''} font-size:12px; font-weight:700; display:flex; align-items:center; justify-content:center; padding:0 4px;">${escapeHtml(label)}</span>
-          <span style="flex:1; min-width:0;">
-            <span style="display:block; font-size:14px; ${base === 1 ? 'color:#FF0000;' : ''} ${reminderTitleStyle(r)} overflow-wrap:anywhere;">${escapeHtml(r.title)}${nowTagHtml(r.id)}</span>
-            <span style="display:block; font-size:11.5px; color:var(--muted);">Was due ${fmtTime(r.when)}${tagLine}${r.groupFirst ? ' &middot; \u2715 marked' : ''}</span>
-            <span style="display:flex; gap:6px; margin-top:6px; flex-wrap:wrap;">
-              ${nowBtnHtml(r.id)}
-              ${groupTagChip(r, 'PP')}
-              ${groupTagChip(r, 'P')}
-              <button data-group-down="${r.id}" ${step ? '' : 'disabled'} title="${step ? 'Downgrade to ' + step : 'Already the lowest priority'}" style="border:1px solid var(--line); background:var(--card); color:var(--ink); border-radius:12px; padding:3px 12px; font-size:12px; font-weight:600; cursor:${step ? 'pointer' : 'default'}; ${step ? '' : 'opacity:0.4;'} font-family:inherit;">&#8595; ${step || 'lowest'}</button>
-              ${[[15, '15m'], [30, '30m'], [60, '1h'], [120, '2h']].map(([m, lbl]) => `<button data-group-one-min="${m}" data-group-one-id="${r.id}" title="Snooze this one for ${lbl}" style="border:1px solid var(--line); background:var(--card); color:var(--ink); border-radius:12px; padding:3px 10px; font-size:12px; font-weight:600; cursor:pointer; font-family:inherit;">${lbl}</button>`).join('')}
-              <button data-group-four-am-ask="${r.id}" title="Snooze this one to the next 4 AM" style="border:1px solid var(--line); background:var(--card); color:var(--ink); border-radius:12px; padding:3px 12px; font-size:12px; font-weight:600; cursor:pointer; font-family:inherit;">4 AM</button>
-            </span>
-          </span>
-          <span style="flex:0 0 auto; display:flex; flex-direction:column; align-items:center; gap:6px;">
-            <button data-group-remove="${r.id}" title="Out of this group (back in 5 min)" aria-label="Out of this group" style="border:none; background:#fde8e8; color:#c62828; border-radius:8px; width:32px; height:30px; font-size:15px; cursor:pointer;">&#10005;</button>
-            ${gfNow === 'x' ? `<button data-group-unmark-ask="${r.id}" title="Remove from the ✕ list (rejoins the normal group in 5 min)" style="border:1px solid #1D9E75; background:var(--card); color:#0F6E56; border-radius:8px; padding:3px 6px; font-size:11px; font-weight:600; cursor:pointer; font-family:inherit;">Remove</button>` : ''}
-            <button data-group-edit="${r.id}" title="Edit this reminder" style="border:1px solid var(--line); background:var(--card); color:var(--ink); border-radius:8px; padding:3px 6px; font-size:11px; font-weight:600; cursor:pointer; font-family:inherit; width:100%;">Edit</button>
-            <button data-group-delete-ask="${r.id}" title="Delete this reminder (moves to Trash)" aria-label="Delete reminder" style="border:1px solid #f3b4b4; background:var(--card); color:#c62828; border-radius:8px; padding:3px 6px; font-size:11px; font-weight:600; cursor:pointer; font-family:inherit;">Delete</button>
-          </span>
-        </div>`;
-    }).join('');
+    const rows = ids.map(id => byId.get(id)).filter(Boolean).map(r => groupRowHtml(r, gfNow)).join('');
     return `
       <div class="alarm-overlay">
         <div class="alarm-card" style="max-width:460px;">
@@ -3381,7 +3617,7 @@
       if (groupEditId) {
         // Edit screen for one group row; if it was deleted or snoozed
         // elsewhere meanwhile, just go back to the group.
-        if (alarmEditing && alarmQueue.includes(groupEditId)) { lockedAlarmId = groupEditId; return renderAlarm(); }
+        if (alarmEditing && (alarmQueue.includes(groupEditId) || (groupRA && reminders.some(x => x.id === groupEditId && !x.trashed)))) { lockedAlarmId = groupEditId; return renderAlarm(); }
         groupEditId = null; alarmEditing = false; alarmEditFolders = null;
       }
       return renderGroupAlarm();
@@ -3540,6 +3776,7 @@
     if (alertsPaused || !document.querySelector('.alarm-overlay')) return null;
     if (folderRun) return 'f:' + folderRun.folder + ':' + (folderRun.ids[0] || '');
     if (popupStyle === 'group' && !groupRegular && groupEditId) return 'ge:' + groupEditId;
+    if (popupStyle === 'group' && !groupRegular && groupRA) return 'ra';
     if (popupStyle === 'group' && !groupRegular) return 'g:' + (groupIds || []).join(',');
     return 'r:' + (lockedAlarmId || '');
   }
@@ -4446,7 +4683,7 @@
       // Regular popup (also after switching from a group): always the
       // full due list in priority order. The one on screen stays until
       // acted on; anything newly due slots in by priority after it.
-      if (lockedAlarmId && !alarmQueue.includes(lockedAlarmId)) lockedAlarmId = null;
+      if (lockedAlarmId && !alarmQueue.includes(lockedAlarmId) && !(groupEditId && lockedAlarmId === groupEditId)) lockedAlarmId = null;
       if (!lockedAlarmId) lockedAlarmId = alarmQueue[0];
     }
     const displayId = lockedAlarmId;
@@ -4780,10 +5017,14 @@
      attaching a new listener to each of thousands of buttons on every redraw. */
   const delegatedClicks = [];
   function delegate(sel, fn) { delegatedClicks.push([sel, fn]); }
+  document.addEventListener('change', e => { if (e.target && e.target.id === 'tts-voice-select') setTtsVoice(e.target.value); });
   delegate('#read-toggle-btn', () => { readPanelOpen = !readPanelOpen; render(); });
   delegate('[data-read-pick]', el => toggleReadPick(el.dataset.readPick));
   delegate('[data-read-speed]', el => setReadSpeed(parseFloat(el.dataset.readSpeed)));
   delegate('#read-go-btn', () => readAloudStart());
+  delegate('[data-read-engine]', el => setReadEngine(el.dataset.readEngine));
+  delegate('#tts-key-save', () => saveTtsKey());
+  delegate('#tts-test-btn', () => testTtsVoice());
   delegate('#read-stop-btn', () => { readResumeOnShow = false; readAloudStop(); });
   delegate('#read-reset-btn', () => readStartOver());
   delegate('[data-now-set]', el => setNow(el.dataset.nowSet));
@@ -4791,6 +5032,9 @@
   delegate('#show-more-btn', () => { listLimit += LIST_PAGE; render(); });
   delegate('[data-popup-mode]', el => setPopupMode(el.dataset.popupMode));
   delegate('[data-group-filter]', el => setGroupFilter(el.dataset.groupFilter));
+  delegate('[data-group-ra]', () => setGroupRA(true));
+  delegate('[data-ra-go]', () => readAloudStart());
+  delegate('[data-ra-stop]', () => { readResumeOnShow = false; readAloudStop(); });
   delegate('[data-desktop-nav]', el => (() => goToDesktopNav(el.dataset.desktopNav))());
   delegate('[data-stat-filter]', el => (() => toggleDueStateFilter(el.dataset.statFilter))());
   delegate('[data-bump]', el => (() => { bumpAddTime(parseInt(el.dataset.bump, 10)); markSnoozeSelected(el); })());
@@ -4936,7 +5180,7 @@
   // this both re-checks what's due and pulls any changes made elsewhere
   // while this device was asleep.
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState !== 'visible' && readRunning && readIsPhone) { readResumeOnShow = true; readAloudStop(); }
+    if (document.visibilityState !== 'visible' && readRunning && readIsPhone && !readUsingGoogle()) { readResumeOnShow = true; readAloudStop(); }
     if (document.visibilityState === 'visible' && readResumeOnShow) { readResumeOnShow = false; setTimeout(() => readAloudStart(), 300); }
     if (document.visibilityState === 'visible') {
       if (!accessToken) ensureConnected();
