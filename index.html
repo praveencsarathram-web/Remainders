@@ -1085,9 +1085,10 @@
     readDone = new Set([...readDone].filter(k => live.has(k)));
     readSaveKey(READ_DONE_KEY, [...readDone]);
   }
-  function readLine(r, i, n) {
-    return `${i} of ${n}. Priority ${priorityKey(r.priority, r.folders)}. ${r.title}. Due since ${fmtTime(r.when)}.`;
-  }
+  // Only the reminder's own text is spoken; number, priority and due time
+  // are shown in the panel instead.
+  function readLine(r) { return String(r.title || '').trim() || 'Untitled reminder'; }
+
   // Pick an English voice if the device has one (falls back to default).
   let readVoices = [];
   function loadReadVoices() { try { readVoices = window.speechSynthesis.getVoices() || []; } catch (e) { readVoices = []; } }
@@ -1121,7 +1122,7 @@
         const v = pickReadVoice(); if (v) { u.voice = v; u.lang = v.lang; } else { u.lang = 'en-US'; }
         u.onstart = () => { started = true; clearTimeout(startTimer); };
         u.onend = () => { started = true; fin(true); };
-        u.onerror = e => fin(!!e && (e.error === 'interrupted' || e.error === 'canceled'));
+        u.onerror = () => fin(false);
         readHeld.push(u);
         const synth = window.speechSynthesis;
         if (synth.paused) synth.resume();
@@ -1168,7 +1169,10 @@
     }
   }
   async function readAloudStart() {
-    if (readRunning) return;
+    if (readRunning) {
+      if (!readStopFlag) return;
+      await new Promise(res => { const t = setInterval(() => { if (!readRunning) { clearInterval(t); res(); } }, 50); });
+    }
     if (!readSupported) { readMsg = 'This browser can\'t read aloud.'; render(); return; }
     if (!readPicks.length) { readMsg = 'Pick at least one: 1P, 1, 2P, 2, 3, 4, 5, PP or P.'; render(); return; }
     readRunning = true; readStopFlag = false; readMsg = '';
@@ -1176,20 +1180,19 @@
     let quickFails = 0;
     while (!readStopFlag) {
       const q = readQueue();
-      if (!q.length) { readMsg = 'No due reminders match your choice.'; await speakLine('No due reminders match your choice.'); break; }
+      if (!q.length) { readMsg = 'No due reminders match your choice.'; break; }
       const next = q.find(r => !readDone.has(readKeyOf(r)));
       if (!next) {
         // Every one read: go round again from 1.
         readDone = new Set(); saveReadDone(); readLap++;
         readMsg = 'All read. Starting again from 1\u2026'; readUpdateUI();
-        await speakLine('All read. Starting again from the top.');
-        continue;
+        continue; // round again straight away
       }
       const i = q.indexOf(next) + 1;
       readCurrentId = next.id;
       readMsg = `Reading ${i} of ${q.length}` + (readLap > 1 ? ` \u00b7 round ${readLap}` : '');
       readUpdateUI(); scrollToReading();
-      const res = await speakLine(readLine(next, i, q.length));
+      const res = await speakLine(readLine(next));
       if (readStopFlag) break;
       if (readSkipFlag) { readSkipFlag = false; quickFails = 0; continue; } // it was snoozed mid-sentence
       if (!res.ok || !res.started) {
@@ -1212,6 +1215,11 @@
     readStopFlag = true;
     try { window.speechSynthesis.cancel(); } catch (e) {}
   }
+  // Phones cut a web page's voice when you switch apps or lock the screen,
+  // so there we pause (keeping the place) and carry on when you come back.
+  // Laptops keep reading in the background.
+  const readIsPhone = (navigator.userAgentData && navigator.userAgentData.mobile) || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+  let readResumeOnShow = false;
   function readStartOver() {
     readAloudStop();
     readDone = new Set(); readLap = 1; readMsg = ''; saveReadDone();
@@ -1224,11 +1232,11 @@
   }
   function setReadSpeed(v) { readSpeed = v; readSaveKey(READ_SPEED_KEY, v); render(); }
   function readStatusText() {
-    if (readRunning && readCurrentId) {
+    if (readRunning && readCurrentId && !readStopFlag) {
       const q = readQueue(); const i = q.findIndex(r => r.id === readCurrentId);
       if (i >= 0) return `Reading ${i + 1} of ${q.length}` + (readLap > 1 ? ` \u00b7 round ${readLap}` : '');
     }
-    if (readRunning || readMsg) return readMsg;
+    if ((readRunning && !readStopFlag) || readMsg) return readMsg;
     const q = readQueue();
     if (!q.length) return readPicks.length ? 'No due reminders match your choice right now.' : 'Pick what to read.';
     const doneCount = q.filter(r => readDone.has(readKeyOf(r))).length;
@@ -4776,7 +4784,7 @@
   delegate('[data-read-pick]', el => toggleReadPick(el.dataset.readPick));
   delegate('[data-read-speed]', el => setReadSpeed(parseFloat(el.dataset.readSpeed)));
   delegate('#read-go-btn', () => readAloudStart());
-  delegate('#read-stop-btn', () => readAloudStop());
+  delegate('#read-stop-btn', () => { readResumeOnShow = false; readAloudStop(); });
   delegate('#read-reset-btn', () => readStartOver());
   delegate('[data-now-set]', el => setNow(el.dataset.nowSet));
   delegate('[data-now-jump]', el => jumpToNow(el.dataset.nowJump));
@@ -4928,7 +4936,8 @@
   // this both re-checks what's due and pulls any changes made elsewhere
   // while this device was asleep.
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState !== 'visible' && readRunning) readAloudStop();
+    if (document.visibilityState !== 'visible' && readRunning && readIsPhone) { readResumeOnShow = true; readAloudStop(); }
+    if (document.visibilityState === 'visible' && readResumeOnShow) { readResumeOnShow = false; setTimeout(() => readAloudStart(), 300); }
     if (document.visibilityState === 'visible') {
       if (!accessToken) ensureConnected();
       pullFromDrive().then(() => checkDue()).catch(() => checkDue());
