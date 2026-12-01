@@ -535,6 +535,8 @@
     text-decoration:none; background-image:none; }
   .ra-reading { background:var(--ember); color:#fff; }
   .ra-next { background:#e5eaf3; color:#4A67A1; }
+  .ra-pp { background:#E24B4A; color:#fff; }
+  .ra-p { background:#4A80D9; color:#fff; }
   .ra-done { background:#e7efe9; color:#0F6E56; }
   /* Read aloud */
   .read-panel { border:1.5px solid var(--ember); border-radius:14px; padding:14px; margin:4px 0 16px; background:var(--ember-soft);
@@ -1105,6 +1107,29 @@
       .filter(r => !r.trashed && !r.done && r.when && isDue(r) && readMatches(r))
       .sort((a, b) => parseTime(a.when) - parseTime(b.when));
   }
+  /* Priority take-over while reading:
+     any due PP  -> read only due PP, "Double priority. <title>", round and round
+     else any due P (not PP) -> only those, "Priority reminder. <title>"
+     else normal reading, carrying on where it left off.
+     Overrides the chips; cuts in mid-sentence; back to back, no pauses. */
+  const READ_RANK = { n: 0, p: 1, pp: 2 };
+  let readCurrentLevel = 'n';
+  const readPrioIdx = { pp: 0, p: 0 };
+  function readDueLive(r) { return !r.trashed && !r.done && r.when && isDue(r); }
+  function readPriorityPool(level) {
+    return reminders.filter(r => readDueLive(r) && (level === 'pp' ? inFolder(r, 'PP') : (inFolder(r, 'P') && !inFolder(r, 'PP'))))
+      .sort((a, b) => parseTime(a.when) - parseTime(b.when));
+  }
+  function readLevel() {
+    if (readPriorityPool('pp').length) return 'pp';
+    if (readPriorityPool('p').length) return 'p';
+    return 'n';
+  }
+  function readPrioText(level, r) { return (level === 'pp' ? 'Double priority. ' : 'Priority reminder. ') + readLine(r); }
+  function readPrioStatus(level) {
+    const n = readPriorityPool(level).length;
+    return (level === 'pp' ? '\ud83d\udd34 Double priority' : '\ud83d\udd35 Priority') + ` \u00b7 repeating ${n} reminder${n === 1 ? '' : 's'} until snoozed`;
+  }
   function saveReadDone() {
     const live = new Set(reminders.map(readKeyOf));
     readDone = new Set([...readDone].filter(k => live.has(k)));
@@ -1204,11 +1229,11 @@
   function readSay(text) { return readUsingGoogle() ? playLine(text) : speakLine(text); }
   // Lock-screen controls and the title shown there.
   let readNextFlag = false;
-  function readMediaSession(r, i, n) {
+  function readMediaSession(r, i, n, mode) {
     if (!('mediaSession' in navigator)) return;
     try {
       if (r && typeof MediaMetadata !== 'undefined') {
-        navigator.mediaSession.metadata = new MediaMetadata({ title: r.title, artist: `Reminders \u00b7 ${i} of ${n}`, album: 'Read aloud' });
+        navigator.mediaSession.metadata = new MediaMetadata({ title: r.title, artist: mode ? `Reminders \u00b7 ${mode}` : `Reminders \u00b7 ${i} of ${n}`, album: 'Read aloud' });
       }
       navigator.mediaSession.playbackState = readRunning ? 'playing' : 'paused';
     } catch (e) {}
@@ -1320,7 +1345,11 @@
   let readSkipFlag = false;
   function readCheckCurrent() {
     if (!readRunning || !readCurrentId || readSkipFlag) return;
-    if (!readQueue().some(r => r.id === readCurrentId)) {
+    const level = readLevel();
+    const stillRight = readCurrentLevel === 'n'
+      ? (level === 'n' && readQueue().some(r => r.id === readCurrentId))
+      : (level === readCurrentLevel && readPriorityPool(level).some(r => r.id === readCurrentId));
+    if (!stillRight) {
       readSkipFlag = true;
       try { window.speechSynthesis.cancel(); } catch (e) {}
       if (readAudioStopCurrent) readAudioStopCurrent();
@@ -1339,7 +1368,28 @@
     try { if (readSupported && (window.speechSynthesis.speaking || window.speechSynthesis.pending)) window.speechSynthesis.cancel(); } catch (e) {}
     readNextFlag = false;
     let quickFails = 0;
+    const prioWatch = setInterval(readCheckCurrent, 2000); // notices a PP / P falling due mid-sentence
     while (!readStopFlag) {
+      const level = readLevel();
+      if (level !== 'n') {
+        const pool = readPriorityPool(level);
+        if (readCurrentLevel !== level) readPrioIdx[level] = 0; // fresh take-over starts at the oldest
+        const r = pool[readPrioIdx[level] % pool.length]; readPrioIdx[level]++;
+        readCurrentLevel = level; readCurrentId = r.id;
+        readMsg = readPrioStatus(level);
+        readUpdateUI(); scrollToReading();
+        readMediaSession(r, 0, 0, level === 'pp' ? 'Double priority' : 'Priority reminder');
+        if (readUsingGoogle()) pool.filter(x => x !== r).slice(0, 2).forEach(x => ttsGet(readPrioText(level, x)).catch(() => {}));
+        const pres = await readSay(readPrioText(level, r));
+        if (readStopFlag) break;
+        if (readSkipFlag) { readSkipFlag = false; quickFails = 0; continue; }
+        if (readNextFlag) { readNextFlag = false; quickFails = 0; continue; }
+        if (pres.fatal) { readMsg = pres.fatal; break; }
+        if (!pres.ok || !pres.started) { if (++quickFails >= 2) { readMsg = 'Your device didn\'t play the sound. Check the volume, then tap \u25b6 Read again.'; break; } continue; }
+        quickFails = 0; noteRead(r);
+        continue;
+      }
+      readCurrentLevel = 'n';
       const q = readQueue();
       if (!q.length) { readMsg = 'No due reminders match your choice.'; break; }
       const next = q.find(r => !readDone.has(readKeyOf(r)));
@@ -1377,7 +1427,8 @@
       quickFails = 0;
       readDone.add(readKeyOf(next)); saveReadDone(); noteRead(next);
     }
-    readRunning = false; readCurrentId = null; readSkipFlag = false; readNextFlag = false;
+    clearInterval(prioWatch);
+    readRunning = false; readCurrentId = null; readSkipFlag = false; readNextFlag = false; readCurrentLevel = 'n';
     readMediaSession(null);
     if (readStopFlag && !readMsg.startsWith('No due')) readMsg = '';
     readUpdateUI();
@@ -1404,6 +1455,7 @@
   }
   function setReadSpeed(v) { readSpeed = v; readSaveKey(READ_SPEED_KEY, v); render(); }
   function readStatusText() {
+    if (readRunning && readCurrentId && !readStopFlag && readCurrentLevel !== 'n') return readPrioStatus(readCurrentLevel);
     if (readRunning && readCurrentId && !readStopFlag) {
       const q = readQueue(); const i = q.findIndex(r => r.id === readCurrentId);
       if (i >= 0) return `Reading ${i + 1} of ${q.length}` + (readLap > 1 ? ` \u00b7 round ${readLap}` : '');
@@ -3507,7 +3559,9 @@
     let top = null, topLabel = '';
     if (readRunning && readCurrentId && byId.get(readCurrentId)) {
       top = byId.get(readCurrentId);
-      topLabel = '<span class="ra-lbl ra-reading">&#128266; Reading</span>';
+      topLabel = readCurrentLevel === 'pp' ? '<span class="ra-lbl ra-pp">&#128266; Double priority</span>'
+        : readCurrentLevel === 'p' ? '<span class="ra-lbl ra-p">&#128266; Priority</span>'
+        : '<span class="ra-lbl ra-reading">&#128266; Reading</span>';
     } else if (started) {
       const q = readQueue();
       top = q.find(r => !readDone.has(readKeyOf(r))) || q[0] || null;
