@@ -1269,8 +1269,8 @@
   if ('mediaSession' in navigator) {
     const on = (a, f) => { try { navigator.mediaSession.setActionHandler(a, f); } catch (e) {} };
     on('play', () => readAloudStart());
-    on('pause', () => { readResumeOnShow = false; readAloudStop(); });
-    on('stop', () => { readResumeOnShow = false; readAloudStop(); });
+    on('pause', () => readManualStop());
+    on('stop', () => readManualStop());
     on('nexttrack', () => { if (readRunning) { readNextFlag = true; try { window.speechSynthesis.cancel(); } catch (e) {} if (readAudioStopCurrent) readAudioStopCurrent(); } });
   }
   function setReadEngine(e) { readEngine = e; readSaveKey(READ_ENGINE_KEY, e); ttsNote = ''; render(); }
@@ -1471,8 +1471,59 @@
   // Laptops keep reading in the background.
   const readIsPhone = (navigator.userAgentData && navigator.userAgentData.mobile) || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
   let readResumeOnShow = false;
+  /* Auto-start: when a PP, P or 🔊 marked reminder falls due, start
+     reading by itself (setting on this device, on by default).
+     - Browsers only let a page speak by itself after it has been tapped
+       once since it was opened; until then we show "Tap anywhere…".
+     - After you tap Stop, it won't start again for the ones already due
+       then; only a reminder that falls due later starts it again. */
+  const READ_AUTO_KEY = 'reminders_read_auto_v1';
+  let readAuto = readLoad(READ_AUTO_KEY, true) !== false;
+  let readAutoSuppress = new Set();   // trigger keys that were due when you pressed Stop
+  let readAutoPending = false;        // wants to start, waiting for a first tap
+  let readTouchedOnce = false;
+  function readPageActivated() {
+    try { if (navigator.userActivation) return navigator.userActivation.hasBeenActive || readTouchedOnce; } catch (e) {}
+    return readTouchedOnce;
+  }
+  function readTriggerKeys() {
+    return reminders.filter(r => readDueLive(r) && (inFolder(r, 'PP') || inFolder(r, 'P') || (r.readMark && readMatches(r))))
+      .map(readKeyOf);
+  }
+  function readAutoCheck() {
+    if (!readAuto || readRunning) { if (readAutoPending && (readRunning || !readAuto)) { readAutoPending = false; render(); } return; }
+    const keys = readTriggerKeys();
+    const live = new Set(keys);
+    readAutoSuppress = new Set([...readAutoSuppress].filter(k => live.has(k))); // forget ones no longer due
+    const fresh = keys.filter(k => !readAutoSuppress.has(k));
+    if (!fresh.length) { if (readAutoPending) { readAutoPending = false; render(); } return; }
+    // A phone can't speak with the screen off using the device voice; it starts when you're back.
+    if (document.visibilityState !== 'visible' && readIsPhone && !readUsingGoogle()) return;
+    if (!readPageActivated()) { if (!readAutoPending) { readAutoPending = true; render(); } return; }
+    readAutoPending = false;
+    readAloudStart();
+  }
+  function readManualStop() {
+    readResumeOnShow = false;
+    readAutoSuppress = new Set(readTriggerKeys()); // don't jump straight back in
+    readAloudStop();
+  }
+  function setReadAuto(on) { readAuto = !!on; readSaveKey(READ_AUTO_KEY, readAuto); if (readAuto) readAutoSuppress = new Set(); render(); setTimeout(readAutoCheck, 50); }
+  function readAutoHintHtml() {
+    return readAutoPending
+      ? `<button type="button" id="read-auto-hint" class="now-bar jump" style="background:#eafaf7; color:#085041; border-color:var(--ember); width:100%; font-weight:600;">&#128266; Reminders to read are due &middot; tap here (or anywhere) to start Read aloud</button>`
+      : '';
+  }
+  setInterval(readAutoCheck, 3000);
+  document.addEventListener('pointerdown', () => {
+    const first = !readTouchedOnce; readTouchedOnce = true;
+    if (readAutoPending && first !== undefined) setTimeout(() => { if (readAutoPending) readAutoCheck(); }, 0);
+  }, { capture: true });
+  // The tap itself must start the voice (browser rule), so also try right inside a click.
+  document.addEventListener('click', () => { if (readAutoPending) { readTouchedOnce = true; readAutoCheck(); } }, { capture: true });
   function readStartOver() {
     readAloudStop();
+    readAutoSuppress = new Set(readTriggerKeys());
     readDone = new Set(); readLap = 1; readMsg = ''; saveReadDone();
     setTimeout(render, 30);
   }
@@ -1511,6 +1562,11 @@
       </div>
       </div>
       ${readOnlyMarked ? `<p style="font-size:11.5px; color:var(--muted); margin:-6px 0 12px;">Due PP and P reminders still take over (Double priority / Priority).</p>` : ''}
+      <p class="read-lab">Start by itself when PP, P or &#128266; marked reminders fall due</p>
+      <div style="display:flex; gap:6px; margin-bottom:12px;">
+        <button class="read-speed ${readAuto ? 'on' : ''}" data-read-auto="1">On</button>
+        <button class="read-speed ${!readAuto ? 'on' : ''}" data-read-auto="0">Off</button>
+      </div>
       <p class="read-lab">Speed</p>
       <div style="display:flex; gap:5px; margin-bottom:12px;">
         ${[['Slow', 0.8], ['Normal', 1], ['Fast', 1.3]].map(([l, v]) => `<button class="read-speed ${readSpeed === v ? 'on' : ''}" data-read-speed="${v}">${l}</button>`).join('')}
@@ -4003,6 +4059,7 @@
 
       
 
+      ${readAutoHintHtml()}
       ${!viewingTrash && !viewingFolders && !viewingChangeHistory ? renderDashboardStats() + nowBarHtml(true) : ''}
       ${!viewingFolders ? renderSyncStatus() : ''}
       ${showSettings ? renderSettings() : ''}
@@ -5127,7 +5184,8 @@
   delegate('[data-read-engine]', el => setReadEngine(el.dataset.readEngine));
   delegate('#tts-key-save', () => saveTtsKey());
   delegate('#tts-test-btn', () => testTtsVoice());
-  delegate('#read-stop-btn', () => { readResumeOnShow = false; readAloudStop(); });
+  delegate('#read-stop-btn', () => readManualStop());
+  delegate('[data-read-auto]', el => setReadAuto(el.dataset.readAuto === '1'));
   delegate('#read-reset-btn', () => readStartOver());
   delegate('[data-now-set]', el => setNow(el.dataset.nowSet));
   delegate('[data-now-jump]', el => jumpToNow(el.dataset.nowJump));
@@ -5136,7 +5194,7 @@
   delegate('[data-group-filter]', el => setGroupFilter(el.dataset.groupFilter));
   delegate('[data-group-ra]', () => setGroupRA(true));
   delegate('[data-ra-go]', () => readAloudStart());
-  delegate('[data-ra-stop]', () => { readResumeOnShow = false; readAloudStop(); });
+  delegate('[data-ra-stop]', () => readManualStop());
   delegate('[data-desktop-nav]', el => (() => goToDesktopNav(el.dataset.desktopNav))());
   delegate('[data-stat-filter]', el => (() => toggleDueStateFilter(el.dataset.statFilter))());
   delegate('[data-bump]', el => (() => { bumpAddTime(parseInt(el.dataset.bump, 10)); markSnoozeSelected(el); })());
@@ -5284,6 +5342,7 @@
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible' && readRunning && readIsPhone && !readUsingGoogle()) { readResumeOnShow = true; readAloudStop(); }
     if (document.visibilityState === 'visible' && readResumeOnShow) { readResumeOnShow = false; setTimeout(() => readAloudStart(), 300); }
+    else if (document.visibilityState === 'visible') setTimeout(readAutoCheck, 300);
     if (document.visibilityState === 'visible') {
       if (!accessToken) ensureConnected();
       pullFromDrive().then(() => checkDue()).catch(() => checkDue());
