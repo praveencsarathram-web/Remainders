@@ -3260,9 +3260,10 @@
       const a = byId.get(idA);
       const b = byId.get(idB);
       if (!a || !b) return 0;
-      // A reminder you ✕'d out of a group comes first within its own
-      // priority level in the regular popup (PP and P stay above it).
+      // Within each level (PP, P, 1P, 1, 2P, 2 … 5): 🔊 marked first,
+      // then ✕ marked, then the rest — each oldest due first.
       return (popupRank(a) - popupRank(b))
+        || ((b.readMark ? 1 : 0) - (a.readMark ? 1 : 0))
         || ((b.groupFirst ? 1 : 0) - (a.groupFirst ? 1 : 0))
         || (parseTime(a.when) - parseTime(b.when));
     });
@@ -3813,7 +3814,10 @@
   function folderRunList(name) {
     return reminders
       .filter(r => !r.trashed && inFolder(r, name))
-      .sort((a, b) => (queueRank(a) - queueRank(b)) || (timeOrInf(a) - timeOrInf(b)));
+      .sort((a, b) => (queueRank(a) - queueRank(b))
+        || ((b.readMark ? 1 : 0) - (a.readMark ? 1 : 0))
+        || ((b.groupFirst ? 1 : 0) - (a.groupFirst ? 1 : 0))
+        || (timeOrInf(a) - timeOrInf(b)));
   }
   function startFolderRun(name) {
     if (alertsPaused) {
