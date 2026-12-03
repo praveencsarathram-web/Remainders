@@ -528,6 +528,11 @@
     padding: 4px 12px; border-radius: 14px; margin-bottom: 10px; background: var(--done-bg); color: var(--ink);
   }
   .popup-mode-badge.praveen { background: #FFE600; color: #000000; }
+  /* 🔊 mark: this reminder is read in "Only 🔊 marked" mode (synced) */
+  .readmark-btn { border:1.5px solid var(--ember); background:#fff; color:var(--ember); border-radius:12px; padding:2px 9px;
+    font-size:12px; cursor:pointer; font-family:inherit; flex-shrink:0; line-height:1.4; }
+  .readmark-btn.on { background:var(--ember); color:#fff; }
+  .read-chips-off { opacity:0.35; pointer-events:none; }
   /* RA tab in the group popup */
   .ra-ctl { display:flex; align-items:center; gap:8px; background:var(--ember-soft); border:1px solid #c9ece6; border-radius:12px;
     padding:8px 10px; font-size:12.5px; color:#085041; text-align:left; }
@@ -1096,8 +1101,31 @@
   let readRunning = false, readStopFlag = false, readCurrentId = null, readMsg = '', readLap = 1;
   const readSupported = typeof window !== 'undefined' && 'speechSynthesis' in window && typeof SpeechSynthesisUtterance !== 'undefined';
 
+  // "Only 🔊 marked" mode (this device). The marks themselves live on the
+  // reminders and sync.
+  const READ_ONLY_MARKED_KEY = 'reminders_read_only_marked_v1';
+  let readOnlyMarked = readLoad(READ_ONLY_MARKED_KEY, false) === true;
+  function setReadOnlyMarked(on) {
+    readOnlyMarked = !!on; readSaveKey(READ_ONLY_MARKED_KEY, readOnlyMarked);
+    readStartOver(); // new choice -> start from 1
+    render();
+  }
+  function toggleReadMark(id) {
+    const r = reminders.find(x => x.id === id);
+    if (!r) return;
+    r.readMark = !r.readMark;
+    r.updated = Date.now(); r.version = (r.version || 1) + 1;
+    logChange(r.id, r.title);
+    save();
+    render();
+  }
+  function readMarkBtnHtml(r) {
+    const on = !!r.readMark;
+    return `<button type="button" class="readmark-btn ${on ? 'on' : ''}" data-read-mark="${r.id}" title="${on ? 'Unmark (not read in Only \ud83d\udd0a marked)' : 'Mark for Read aloud'}" aria-pressed="${on}">&#128266;</button>`;
+  }
   function readKeyOf(r) { return r.id + '@' + (r.when || ''); }
   function readMatches(r) {
+    if (readOnlyMarked && !r.readMark) return false; // Only marked = marked AND the chips
     const key = String(priorityKey(r.priority, r.folders));
     const pp = inFolder(r, 'PP'), p = inFolder(r, 'P');
     return readPicks.some(c => c === 'PP' ? pp : c === 'P' ? p : c === '1P' ? (key === '1P' || pp || p) : key === c);
@@ -1462,18 +1490,27 @@
     }
     if ((readRunning && !readStopFlag) || readMsg) return readMsg;
     const q = readQueue();
-    if (!q.length) return readPicks.length ? 'No due reminders match your choice right now.' : 'Pick what to read.';
+    if (!q.length) return !readPicks.length ? 'Pick what to read.' : (readOnlyMarked ? 'No marked reminders with these priorities are due right now.' : 'No due reminders match your choice right now.');
     const doneCount = q.filter(r => readDone.has(readKeyOf(r))).length;
     if (!doneCount) return `${q.length} due reminder${q.length === 1 ? '' : 's'} match. Read starts at 1.`;
     const nextPos = q.findIndex(r => !readDone.has(readKeyOf(r))) + 1;
     return `Paused \u00b7 ${doneCount} of ${q.length} read \u00b7 Read carries on at ${nextPos}.`;
   }
   function renderReadPanel() {
+    const markedCount = reminders.filter(r => r.readMark && !r.trashed).length;
     return `<div class="read-panel">
-      <p class="read-lab">Read these (due only) &middot; 1P also reads due PP and P</p>
+      <p class="read-lab">Read</p>
+      <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:12px;">
+        <button class="read-speed ${!readOnlyMarked ? 'on' : ''}" data-read-only-marked="0">All</button>
+        <button class="read-speed ${readOnlyMarked ? 'on' : ''}" data-read-only-marked="1">Only &#128266; marked (${markedCount})</button>
+      </div>
+      <div>
+      <p class="read-lab">${readOnlyMarked ? 'Of the marked ones, read these priorities' : 'Read these (due only)'} &middot; 1P also reads due PP and P</p>
       <div style="display:flex; gap:5px; flex-wrap:wrap; margin-bottom:12px;">
         ${READ_OPTS.map(o => `<button class="read-chip ${o === 'PP' || o === 'P' ? 'tag' : ''} ${readPicks.includes(o) ? 'on' : ''}" data-read-pick="${o}">${o}</button>`).join('')}
       </div>
+      </div>
+      ${readOnlyMarked ? `<p style="font-size:11.5px; color:var(--muted); margin:-6px 0 12px;">Due PP and P reminders still take over (Double priority / Priority).</p>` : ''}
       <p class="read-lab">Speed</p>
       <div style="display:flex; gap:5px; margin-bottom:12px;">
         ${[['Slow', 0.8], ['Normal', 1], ['Fast', 1.3]].map(([l, v]) => `<button class="read-speed ${readSpeed === v ? 'on' : ''}" data-read-speed="${v}">${l}</button>`).join('')}
@@ -2022,7 +2059,7 @@
   /* =========================================================
      REMINDER LOGIC
      ========================================================= */
-  function addReminder(title, when, priority, folderList) {
+  function addReminder(title, when, priority, folderList, readMark) {
     reminders.unshift({
       id: 'r' + Date.now() + Math.random().toString(36).slice(2, 7),
       title: title.trim(),
@@ -2034,6 +2071,7 @@
       trashed: false,
       trashedAt: null,
       folders: (folderList && folderList.length) ? folderList.slice() : ['General'],
+      readMark: !!readMark,
       version: 1,
       created: Date.now(),
       updated: Date.now()
@@ -2041,8 +2079,10 @@
     save();
     render();
   }
+  let addReadMark = false;
   function openAddPopup() {
     showAddPopup = true;
+    addReadMark = false;
     addPriority = 1;
     addFolders = ['General'];
     // Default to 1P = Priority 1 + Priority folder.
@@ -2091,7 +2131,7 @@
     const priority = addPriority;
     const folderList = addFolders;
     showAddPopup = false;
-    addReminder(title, when, priority, folderList);
+    addReminder(title, when, priority, folderList, addReadMark);
   }
   let changeHistory = []; // persisted locally and synced via Drive, same as reminders/folders
   function logChange(id, title) {
@@ -3535,6 +3575,7 @@
             <span style="display:block; font-size:14px; ${base === 1 ? 'color:#FF0000;' : ''} ${reminderTitleStyle(r)} overflow-wrap:anywhere;">${escapeHtml(r.title)}${nowTagHtml(r.id)}${raLabel || ''}</span>
             <span style="display:block; font-size:11.5px; color:var(--muted);">Was due ${fmtTime(r.when)}${tagLine}${r.groupFirst ? ' &middot; \u2715 marked' : ''}</span>
             <span style="display:flex; gap:6px; margin-top:6px; flex-wrap:wrap;">
+              ${readMarkBtnHtml(r)}
               ${nowBtnHtml(r.id)}
               ${groupTagChip(r, 'PP')}
               ${groupTagChip(r, 'P')}
@@ -4311,6 +4352,7 @@
           ${!selectMode ? `
           <div class="quick-snooze-row">
             <span class="priority-label">Snooze</span>
+            ${readMarkBtnHtml(r)}
             ${nowBtnHtml(r.id)}
             <button class="quick-snooze-btn" data-quick-snooze="${r.id}" data-minutes="5">5m</button>
             <button class="quick-snooze-btn" data-quick-snooze="${r.id}" data-minutes="15">15m</button>
@@ -4691,6 +4733,7 @@
             ${renderFolderPicker('add', null, addFolders)}
             ${renderFolderShortcuts('add', null, addFolders, addPriority === 1)}
           </div>
+          <button type="button" class="readmark-btn ${addReadMark ? 'on' : ''}" id="add-read-mark" aria-pressed="${addReadMark}" style="width:100%; padding:8px; border-radius:8px; margin-bottom:10px; font-weight:700;">${addReadMark ? '&#128266; Marked for Read aloud (tap to unmark)' : '&#128266; Mark for Read aloud'}</button>
           <input type="datetime-local" class="edit-time-input" id="add-popup-time" value="${timeValue}" />
           <p class="snooze-label" style="margin-top:10px;">Push time forward by</p>
           <div class="snooze-grid">
@@ -4834,6 +4877,7 @@
           </div>
           <p class="snooze-label">Snooze for</p>
           ${nowBtnHtml(r.id, true)}
+          <button type="button" class="readmark-btn ${r.readMark ? 'on' : ''}" data-read-mark="${r.id}" aria-pressed="${!!r.readMark}" style="width:100%; padding:7px; border-radius:8px; margin-bottom:6px; font-weight:700;">${r.readMark ? '&#128266; Marked for Read aloud (tap to unmark)' : '&#128266; Mark for Read aloud'}</button>
           <div class="snooze-grid snooze-grid-alarm">
             <button class="snooze-btn" data-snooze="1" data-alarm-id="${displayId}">1m</button>
             <button class="snooze-btn" data-snooze="5" data-alarm-id="${displayId}">5m</button>
@@ -4897,6 +4941,8 @@
       if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission();
       openAddPopup();
     });
+    const addReadMarkBtn = document.getElementById('add-read-mark');
+    if (addReadMarkBtn) addReadMarkBtn.addEventListener('click', () => { addReadMark = !addReadMark; render(); });
     const addSubmitBtn = document.getElementById('add-submit-btn');
     if (addSubmitBtn) addSubmitBtn.addEventListener('click', submitAddPopup);
     const addCancelBtn = document.getElementById('add-cancel-btn');
@@ -5073,6 +5119,8 @@
   function delegate(sel, fn) { delegatedClicks.push([sel, fn]); }
   document.addEventListener('change', e => { if (e.target && e.target.id === 'tts-voice-select') setTtsVoice(e.target.value); });
   delegate('#read-toggle-btn', () => { readPanelOpen = !readPanelOpen; render(); });
+  delegate('[data-read-mark]', el => toggleReadMark(el.dataset.readMark));
+  delegate('[data-read-only-marked]', el => setReadOnlyMarked(el.dataset.readOnlyMarked === '1'));
   delegate('[data-read-pick]', el => toggleReadPick(el.dataset.readPick));
   delegate('[data-read-speed]', el => setReadSpeed(parseFloat(el.dataset.readSpeed)));
   delegate('#read-go-btn', () => readAloudStart());
