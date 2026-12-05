@@ -3397,7 +3397,8 @@
   }
   function groupPoolFor(f) {
     if (f === 'voice') {
-      return reminders.filter(r => r.readMark && !r.trashed && !r.done && r.when && isDue(r))
+      // Follows the Popups setting like Read aloud (P / PP always shown).
+      return reminders.filter(r => r.readMark && !r.trashed && !r.done && r.when && isDue(r) && readModeAllows(r))
         .sort((a, b) => (queueRank(a) - queueRank(b)) || (parseTime(a.when) - parseTime(b.when)))
         .map(r => r.id);
     }
@@ -5453,4 +5454,3 @@
 </script>
 </body>
 </html>
-s
