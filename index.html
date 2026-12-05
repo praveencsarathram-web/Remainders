@@ -1126,7 +1126,17 @@
     return `<button type="button" class="readmark-btn ${on ? 'on' : ''}" data-read-mark="${r.id}" title="${on ? 'Unmark (not read in Only \ud83d\udd0a marked)' : 'Mark for Read aloud'}" aria-pressed="${on}">&#128266;</button>`;
   }
   function readKeyOf(r) { return r.id + '@' + (r.when || ''); }
+  // Read aloud follows the Popups setting (All / Except Praveen / Only
+  // Praveen). P and PP reminders are always read, whatever the setting.
+  function readModeAllows(r) {
+    if (inFolder(r, 'PP') || inFolder(r, 'P')) return true;
+    const isPraveen = inFolder(r, 'Praveen');
+    if (settings.popupMode === 'onlypraveen') return isPraveen;
+    if (settings.popupMode === 'notpraveen') return !isPraveen;
+    return true;
+  }
   function readMatches(r) {
+    if (!readModeAllows(r)) return false; // Popups: All / Except Praveen / Only Praveen
     if (readOnlyMarked && !r.readMark) return false; // Only marked = marked AND the chips
     const key = String(priorityKey(r.priority, r.folders));
     const pp = inFolder(r, 'PP'), p = inFolder(r, 'P');
@@ -1552,6 +1562,7 @@
   function renderReadPanel() {
     const markedCount = reminders.filter(r => r.readMark && !r.trashed).length;
     return `<div class="read-panel">
+      <p style="font-size:12px; color:#085041; margin:0 0 10px;">Follows Popups: <b>${POPUP_MODE_LABELS[settings.popupMode]}</b>${settings.popupMode !== 'all' ? ' &middot; due P and PP are always read' : ''}</p>
       <p class="read-lab">Read</p>
       <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:12px;">
         <button class="read-speed ${!readOnlyMarked ? 'on' : ''}" data-read-only-marked="0">All</button>
@@ -2841,6 +2852,33 @@
     } else {
       // Deleting one unselected reminder leaves your other selections alone.
       pendingDeleteIds.forEach(id => selectedIds.delete(id));
+    }
+    pendingDeleteIds = new Set();
+    pendingDeleteIsBulk = false;
+    render();
+  }
+
+  // "Remove from <folder>" in the delete box: takes just that folder off
+  // every reminder waiting to be deleted that has it. The reminder stays in
+  // its other folders (General if none are left) and does not go to Trash.
+  // Same tag rules as everywhere: Priority off -> P and PP off; P off -> PP off.
+  function removePendingFromFolder(name) {
+    if (!name) return;
+    const now = Date.now();
+    reminders.forEach(r => {
+      if (!pendingDeleteIds.has(r.id)) return;
+      const cur = folderListOf(r.folders);
+      if (!cur.includes(name)) return;
+      r.folders = applyTagToggle(cur, name, true);
+      r.updated = now; r.version = (r.version || 1) + 1;
+      logChange(r.id, r.title);
+    });
+    if (editingId && pendingDeleteIds.has(editingId)) { editingId = null; editAnchorTime = null; liveEditTitle = null; liveEditTime = null; liveEditPriority = null; liveEditFolders = null; }
+    save();
+    showDeleteConfirm = false;
+    if (pendingDeleteIsBulk) {
+      selectMode = false;
+      selectedIds.clear(); liveBulkTime = null; bulkFolders = []; bulkBarExpanded = false;
     }
     pendingDeleteIds = new Set();
     pendingDeleteIsBulk = false;
@@ -4521,6 +4559,35 @@
   }
 
   function renderDeleteConfirm() {
+    // Folders the reminder(s) are in. More than one -> ask which folder.
+    const pendingRs = reminders.filter(r => pendingDeleteIds.has(r.id));
+    const counts = new Map();
+    pendingRs.forEach(r => folderListOf(r.folders).forEach(f => counts.set(f, (counts.get(f) || 0) + 1)));
+    const inFolders = [...counts.keys()].sort((a, b) => a === 'General' ? -1 : b === 'General' ? 1 : a.localeCompare(b));
+    if (inFolders.length > 1) {
+      const n = pendingRs.length;
+      const single = n === 1;
+      const title = single ? `Delete "${escapeHtml(pendingRs[0].title)}"?` : `Delete ${n} reminders?`;
+      const notes = [];
+      if (counts.has('Priority') && (counts.has('P') || counts.has('PP'))) notes.push('Removing Priority also takes off P and PP.');
+      if (counts.has('P') && counts.has('PP')) notes.push('Removing P also takes off PP.');
+      return `
+      <div class="alarm-overlay">
+        <div class="alarm-card">
+          <div class="alarm-glyph danger">&#9888;</div>
+          <p class="alarm-title">${title}</p>
+          <p class="alarm-time">${single ? 'It\'s in' : 'They\'re in'}: ${inFolders.map(f => escapeHtml(f)).join(', ')}</p>
+          <button class="alarm-done-btn danger" id="confirm-delete-btn" style="width:100%;">Delete from all folders &rarr; Trash</button>
+          <p class="snooze-label" style="margin:16px 0 8px;">Or remove from one folder only (${single ? 'it stays' : 'they stay'} in the others)</p>
+          <div style="display:flex; flex-wrap:wrap; gap:6px; justify-content:center;">
+            ${inFolders.map(f => `<button class="alarm-dismiss-btn" data-delete-remove-folder="${encodeURIComponent(f)}" style="border:1.5px solid var(--line); padding:8px 12px; font-weight:600;">Remove from ${escapeHtml(f)}${single ? '' : ` (${counts.get(f)})`}</button>`).join('')}
+          </div>
+          ${notes.length ? `<p class="alarm-time" style="margin:10px 0 0; font-size:11.5px;">${notes.join(' ')}</p>` : ''}
+          <button class="alarm-dismiss-btn" id="cancel-delete-btn" style="width:100%; margin-top:16px;">Cancel</button>
+        </div>
+      </div>
+      `;
+    }
     let titleText;
     if (pendingDeleteIds.size === 1) {
       const onlyId = Array.from(pendingDeleteIds)[0];
@@ -5240,6 +5307,7 @@
   delegate('[data-voice-input-target]', el => (() => startVoiceInput(el.dataset.voiceInputTarget))());
   delegate('[data-delete-folder]', el => (() => requestDeleteFolder(el.dataset.deleteFolder))());
   delegate('[data-folder-popup]', el => startFolderRun(el.dataset.folderPopup));
+  delegate('[data-delete-remove-folder]', el => removePendingFromFolder(decodeURIComponent(el.dataset.deleteRemoveFolder)));
   delegate('#regular-to-group', () => setPopupStyle('group'));
   delegate('#group-to-regular', () => { groupRegular = true; lockedAlarmId = null; lastAlarmUndo = null; render(); });
   delegate('#group-back-btn', () => { groupRegular = false; alarmEditing = false; alarmEditFolders = null; render(); });
@@ -5385,3 +5453,4 @@
 </script>
 </body>
 </html>
+s
