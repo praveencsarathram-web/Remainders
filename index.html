@@ -3240,7 +3240,18 @@
 
   function matchesSearch(r) {
     if (!searchQuery.trim()) return true;
-    return r.title.toLowerCase().includes(searchQuery.trim().toLowerCase());
+    const q = searchQuery.trim().toLowerCase();
+    if (r.title.toLowerCase().includes(q)) return true;
+    // Also find reminders whose List has a matching item.
+    return listOf(r).some(x => (x.text || '').toLowerCase().includes(q));
+  }
+  // When the match is inside the List, show which item(s) matched.
+  function listSearchHintHtml(r) {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q || r.title.toLowerCase().includes(q)) return '';
+    const hits = listOf(r).filter(x => (x.text || '').toLowerCase().includes(q));
+    if (!hits.length) return '';
+    return `<p style="font-size:12px; color:var(--gold); margin:2px 0 0; cursor:pointer;" data-list-open="${r.id}">&#128203; In list: ${hits.slice(0, 3).map(x => escapeHtml(x.text) + (listItemSnoozed(x) ? ' &#128164;' : x.open ? '' : ' (closed)')).join(' &middot; ')}${hits.length > 3 ? ` +${hits.length - 3} more` : ''}</p>`;
   }
   function matchesFilters(r) {
     if (r.trashed) return false;
@@ -4689,6 +4700,7 @@
           : `<div class="check ${r.done ? 'checked' : ''}" data-check-id="${r.id}" title="${r.done ? 'Uncheck' : 'Check'}">${checkIcon()}</div>`}
         <div class="reminder-body">
           <p class="reminder-title" style="${r.done ? '' : reminderTitleStyle(r)}">${escapeHtml(r.title)}${nowTagHtml(r.id)}</p>
+          ${listSearchHintHtml(r)}
           <div class="reminder-time">${fmtTime(r.when)}${(!r.done && r.when && !due) ? ' <span class="not-due-tag">&middot; upcoming</span>' : ''}${r.done ? ' <span class="not-due-tag">&middot; checked</span>' : ''}</div>
           ${selectMode ? `<div class="reminder-folders">&#128193; ${((r.folders && r.folders.length) ? r.folders : ['General']).map(f => escapeHtml(f)).join(', ')}</div>` : `
           <div class="quick-folder-row">
