@@ -575,6 +575,48 @@
   .alarm-done-btn.danger { background:#d32f2f !important; }
   .alarm-done-btn.danger:active { background:#b71c1c !important; }
   .queue-note { font-family: 'IBM Plex Sans', -apple-system, system-ui, sans-serif; font-size: 11px; color: var(--muted); margin-top: 12px; }
+  /* List: a checklist inside each reminder */
+  .list-btn { border:1.5px solid var(--gold) !important; color:var(--gold) !important; background:#fff !important; font-weight:700 !important; }
+  .list-btn.has { background:var(--gold) !important; color:#fff !important; }
+  .list-overlay { position:fixed; inset:0; background:rgba(28,26,23,0.55); display:flex; align-items:flex-start; justify-content:center; z-index:1000; padding:16px; overflow-y:auto; overscroll-behavior:contain; }
+  .list-overlay.on-top { z-index:1001; background:rgba(28,26,23,0.35); }
+  .list-card { background:var(--card); border-radius:18px; padding:18px 16px 14px; width:100%; max-width:720px; margin:auto; font-family:'IBM Plex Sans', -apple-system, system-ui, sans-serif; }
+  .list-head { display:flex; align-items:flex-start; gap:10px; margin-bottom:4px; }
+  .list-head h2 { font-size:17px; margin:0; flex:1; font-weight:700; overflow-wrap:anywhere; }
+  .list-head .sub { font-size:11.5px; color:var(--muted); font-weight:400; display:block; margin-top:2px; }
+  .list-close { border:none; background:var(--line); border-radius:8px; padding:6px 12px; font-weight:600; font-family:inherit; cursor:pointer; font-size:13px; }
+  .list-filters { display:flex; gap:4px; background:#eef6f3; border-radius:10px; padding:4px; margin:12px 0 10px; overflow-x:auto; }
+  .list-filters button { flex:1; border:none; border-radius:8px; padding:7px 6px; font-size:13px; font-weight:700; cursor:pointer; font-family:inherit; background:transparent; color:var(--muted); white-space:nowrap; }
+  .list-filters button.on { background:var(--ember); color:#fff; }
+  .list-filters span { font-size:11px; margin-left:3px; opacity:0.85; }
+  .list-tickbar { display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin:0 0 10px; }
+  .list-tb { border:1.5px solid var(--gold); background:#fff; color:var(--gold); border-radius:14px; padding:5px 12px; font-size:12px; font-weight:700; font-family:inherit; cursor:pointer; }
+  .list-tb:disabled { opacity:0.4; cursor:default; }
+  .list-tbn { font-size:11px; color:var(--muted); }
+  .list-tbl-wrap { overflow-x:auto; -webkit-overflow-scrolling:touch; border:1px solid var(--line); border-radius:10px; }
+  .list-tbl { border-collapse:collapse; width:100%; min-width:640px; font-size:13px; }
+  .list-tbl th, .list-tbl td { border-bottom:1px solid var(--line); padding:7px 6px; text-align:center; vertical-align:middle; }
+  .list-tbl th { background:#f6fbfa; font-size:11.5px; color:var(--muted); font-weight:700; }
+  .list-tbl td.desc { text-align:left; min-width:170px; }
+  .list-tbl td.desc input { width:100%; border:1px solid transparent; border-radius:6px; padding:5px 6px; font-size:13px; font-family:inherit; background:transparent; color:var(--ink); }
+  .list-tbl td.desc input:focus { border-color:var(--line); background:#fff; outline:none; }
+  .list-tbl tr.closed td.desc input { text-decoration:line-through; color:var(--muted); }
+  .list-tbl tr.snoozed { background:#fafafa; }
+  .list-tbl tr.snoozed td.desc input { color:var(--muted); }
+  .list-oc { border:1.5px solid var(--ember); background:var(--ember); color:#fff; border-radius:12px; padding:3px 10px; font-size:12px; font-weight:700; font-family:inherit; cursor:pointer; min-width:62px; }
+  .list-oc.closed { background:#fff; color:var(--muted); border-color:var(--line); }
+  .list-tick { width:20px; height:20px; accent-color:var(--gold); cursor:pointer; }
+  .list-sz { border:1px solid var(--line); background:#fff; border-radius:12px; padding:3px 9px; font-size:11.5px; font-weight:600; font-family:inherit; cursor:pointer; white-space:nowrap; color:var(--ink); }
+  .list-sz.on { background:var(--gold); color:#fff; border-color:var(--gold); }
+  .list-back { font-size:11px; color:var(--gold); font-weight:600; display:block; margin-top:2px; }
+  .list-uns { border:1px solid var(--gold); background:#fff; color:var(--gold); border-radius:10px; padding:1px 8px; font-size:11px; font-weight:700; font-family:inherit; cursor:pointer; margin-left:4px; }
+  .list-idel { border:none; background:none; color:#c62828; font-size:15px; cursor:pointer; }
+  .list-add-row { display:flex; gap:6px; margin-top:10px; align-items:center; }
+  .list-add-row input { flex:1; min-width:0; border:1px solid var(--line); border-radius:8px; padding:9px 10px; font-size:14px; font-family:inherit; }
+  .list-addb { background:var(--ember); color:#fff; border:none; border-radius:8px; padding:9px 14px; font-weight:600; font-family:inherit; cursor:pointer; white-space:nowrap; font-size:13px; }
+  .list-snz-note { font-size:12px; color:var(--muted); margin:8px 2px 0; }
+  .list-snz-note button { border:none; background:none; color:var(--gold); font-weight:700; font-family:inherit; cursor:pointer; padding:0; font-size:12px; }
+  .list-empty { padding:22px; color:var(--muted); font-size:13px; text-align:center; }
 </style>
 </head>
 <body>
@@ -2746,6 +2788,165 @@
     else fallback();
   }
 
+  /* ---------------- List (a checklist inside each reminder) ----------------
+     Each reminder has its own list: r.list = [{ id, text, open, ticked,
+     until }]. Saved inside the reminder, so it syncs with Drive, goes to
+     Trash with it and comes back on Restore. A snoozed item (until in the
+     future) is hidden until then, and quietly reappears as Open. */
+  let listOpenId = null;        // reminder whose list is open
+  let listFilter = 'all';       // all | open | closed | ticked | unticked | snoozed
+  let pendingListDelete = null; // item id waiting on "Are you sure?"
+  const LIST_FILTERS = [['all', 'All'], ['open', 'Open'], ['closed', 'Closed'], ['ticked', 'Ticked'], ['unticked', 'Unticked'], ['snoozed', '💤 Snoozed']];
+  function escAttr(s) { return escapeHtml(s).replace(/"/g, '&quot;'); }
+  function listOf(r) { return Array.isArray(r && r.list) ? r.list : []; }
+  function listItemSnoozed(x) { return !!x.until && parseTime(x.until) > Date.now(); }
+  function listOpenCount(r) { return listOf(r).filter(x => x.open && !listItemSnoozed(x)).length; }
+  function listMatches(x, f) {
+    if (f === 'snoozed') return listItemSnoozed(x);
+    if (listItemSnoozed(x)) return false;
+    if (f === 'open') return x.open;
+    if (f === 'closed') return !x.open;
+    if (f === 'ticked') return !!x.ticked;
+    if (f === 'unticked') return !x.ticked;
+    return true;
+  }
+  // kind: 'card' (main list), 'row' (group popup row), 'alarm' (regular popup)
+  function listBtnHtml(r, kind) {
+    const n = listOpenCount(r);
+    const label = 'List' + (n ? ` (${n})` : '');
+    const cls = `list-btn ${n ? 'has' : ''}`;
+    if (kind === 'alarm') return `<button class="alarm-dismiss-btn ${cls}" data-list-open="${r.id}" style="flex:1;">${label}</button>`;
+    if (kind === 'row') return `<button class="${cls}" data-list-open="${r.id}" title="Open this reminder's list" style="border-radius:8px; padding:3px 6px; font-size:11px; cursor:pointer; font-family:inherit; width:100%; white-space:nowrap;">${label}</button>`;
+    return `<button class="edit-btn ${cls}" data-list-open="${r.id}">${label}</button>`;
+  }
+  function listReminder() {
+    const r = listOpenId ? reminders.find(x => x.id === listOpenId) : null;
+    return (r && !r.trashed) ? r : null;
+  }
+  function openList(id) { listOpenId = id; listFilter = 'all'; pendingListDelete = null; openFolderPicker = null; render(); }
+  function closeList() { listOpenId = null; pendingListDelete = null; render(); }
+  // Every list change: bump the reminder so it syncs, then save.
+  function listTouch(r) { r.updated = Date.now(); r.version = (r.version || 1) + 1; logChange(r.id, r.title); save(); render(); }
+  function listItem(r, itemId) { return listOf(r).find(x => x.id === itemId); }
+  function listAddItem() {
+    const r = listReminder(); const el = document.getElementById('list-new-item');
+    if (!r || !el) return;
+    const text = el.value.trim();
+    if (!text) { el.focus(); return; }
+    if (!Array.isArray(r.list)) r.list = [];
+    r.list.push({ id: 'i' + Date.now() + Math.random().toString(36).slice(2, 6), text, open: true, ticked: false, until: null });
+    el.value = '';
+    listKeepAddFocus = true;
+    if (listFilter === 'closed' || listFilter === 'snoozed' || listFilter === 'ticked') listFilter = 'all';
+    listTouch(r);
+  }
+  let listKeepAddFocus = false;
+  function listEditText(itemId, text) {
+    const r = listReminder(); const x = r && listItem(r, itemId);
+    const t = (text || '').trim();
+    if (!x || !t || t === x.text) return;
+    x.text = t; listTouch(r);
+  }
+  function listToggleOpen(itemId) { const r = listReminder(); const x = r && listItem(r, itemId); if (!x) return; x.open = !x.open; listTouch(r); }
+  function listSetTick(itemId, on) { const r = listReminder(); const x = r && listItem(r, itemId); if (!x) return; x.ticked = !!on; listTouch(r); }
+  function listTickShown(on) {
+    const r = listReminder(); if (!r) return;
+    const shown = listOf(r).filter(x => !listItemSnoozed(x) && listMatches(x, listFilter));
+    if (!shown.length) return;
+    shown.forEach(x => { x.ticked = !!on; });
+    listTouch(r);
+  }
+  function listNextTom() { const d = new Date(); d.setDate(d.getDate() + 1); d.setHours(4, 0, 0, 0); return d.toISOString(); }
+  function listNextMonth() { const d = new Date(); return new Date(d.getFullYear(), d.getMonth() + 1, 1, 4, 0, 0, 0).toISOString(); }
+  // Today = stays as it is (now) and gets ticked. TOM / Next Week / Next
+  // Month hide the item until then; the tick comes off.
+  function listSnooze(itemId, kind) {
+    const r = listReminder(); const x = r && listItem(r, itemId); if (!x) return;
+    if (kind === 'today') { x.until = null; x.ticked = true; }
+    else {
+      x.until = kind === 'tom' ? listNextTom() : kind === 'nxw' ? snoozeTargetISO('nxw') : listNextMonth();
+      x.ticked = false;
+    }
+    listTouch(r);
+  }
+  function listUnsnooze(itemId) { const r = listReminder(); const x = r && listItem(r, itemId); if (!x) return; x.until = null; x.open = true; listTouch(r); }
+  function listUnsnoozeAll() {
+    const r = listReminder(); if (!r) return;
+    listOf(r).forEach(x => { if (listItemSnoozed(x)) { x.until = null; x.open = true; } });
+    listFilter = 'all'; listTouch(r);
+  }
+  function listDeleteConfirmed() {
+    const r = listReminder(); const id = pendingListDelete; pendingListDelete = null;
+    if (!r || !id) { render(); return; }
+    r.list = listOf(r).filter(x => x.id !== id);
+    listTouch(r);
+  }
+  function fmtListBack(iso) {
+    const d = new Date(iso);
+    return d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' }) + ', ' + d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  }
+  function renderListPopup() {
+    const r = listReminder();
+    if (!r) { listOpenId = null; return ''; }
+    const items = listOf(r);
+    const live = items.filter(x => !listItemSnoozed(x));
+    const snoozed = items.filter(listItemSnoozed);
+    const counts = {};
+    LIST_FILTERS.forEach(([k]) => { counts[k] = items.filter(x => listMatches(x, k)).length; });
+    let shown = items.filter(x => listMatches(x, listFilter));
+    if (listFilter === 'snoozed') shown = shown.slice().sort((a, b) => parseTime(a.until) - parseTime(b.until));
+    const shownLive = shown.filter(x => !listItemSnoozed(x));
+    const allTicked = shownLive.length > 0 && shownLive.every(x => x.ticked);
+    const row = x => {
+      const sn = listItemSnoozed(x), n = items.indexOf(x) + 1;
+      return `<tr class="${x.open ? '' : 'closed'} ${sn ? 'snoozed' : ''}">
+        <td>${n}</td>
+        <td class="desc"><input value="${escAttr(x.text)}" data-list-edit="${x.id}" />${sn ? `<span class="list-back">&#128164; Back ${escapeHtml(fmtListBack(x.until))} <button class="list-uns" data-list-unsnooze="${x.id}">&#8617; Unsnooze</button></span>` : ''}</td>
+        <td><button class="list-oc ${x.open ? '' : 'closed'}" data-list-oc="${x.id}">${x.open ? 'Open' : 'Closed'}</button></td>
+        <td><input type="checkbox" class="list-tick" data-list-tick="${x.id}" ${x.ticked ? 'checked' : ''} /></td>
+        <td><button class="list-sz ${x.ticked && !sn ? 'on' : ''}" data-list-sz="today" data-list-sz-id="${x.id}">Today</button></td>
+        <td><button class="list-sz" data-list-sz="tom" data-list-sz-id="${x.id}">TOM</button></td>
+        <td><button class="list-sz" data-list-sz="nxw" data-list-sz-id="${x.id}">Next Week</button></td>
+        <td><button class="list-sz" data-list-sz="nxm" data-list-sz-id="${x.id}">Next Month</button></td>
+        <td><button class="list-idel" data-list-del="${x.id}" title="Delete item">&#128465;</button></td>
+      </tr>`;
+    };
+    const tickbar = listFilter === 'snoozed'
+      ? `<div class="list-tickbar"><button class="list-tb" data-list-unsnooze-all="1" ${snoozed.length ? '' : 'disabled'}>&#8617; Unsnooze all (${snoozed.length})</button><span class="list-tbn">Snoozed items come back now as Open</span></div>`
+      : `<div class="list-tickbar"><button class="list-tb" data-list-tickall="1" ${shownLive.length ? '' : 'disabled'}>&#9745; Tick all (${shownLive.length})</button><button class="list-tb" data-list-tickall="0" ${shownLive.length ? '' : 'disabled'}>&#9744; Untick all (${shownLive.length})</button><span class="list-tbn">Applies to the items shown</span></div>`;
+    const delItem = pendingListDelete ? listItem(r, pendingListDelete) : null;
+    if (pendingListDelete && !delItem) pendingListDelete = null;
+    return `
+      <div class="list-overlay" data-list-view="${r.id}">
+        <div class="list-card">
+          <div class="list-head"><h2>${escapeHtml(r.title)}<span class="sub">List &middot; ${live.filter(x => x.open).length} open of ${items.length}</span></h2><button class="list-close" id="list-close-btn">Close</button></div>
+          <div class="list-filters">${LIST_FILTERS.map(([k, l]) => `<button class="${listFilter === k ? 'on' : ''}" data-list-filter="${k}">${l}<span>${counts[k]}</span></button>`).join('')}</div>
+          ${tickbar}
+          <div class="list-tbl-wrap"><table class="list-tbl">
+            <thead>
+              <tr><th rowspan="2">Sno</th><th rowspan="2" style="text-align:left;">Description</th><th rowspan="2">Open / Close</th><th rowspan="2">Tick<br><input type="checkbox" class="list-tick" data-list-tickhead="1" title="Tick / untick all shown" ${allTicked ? 'checked' : ''} ${shownLive.length ? '' : 'disabled'} style="margin-top:4px;" /></th><th colspan="4">Snooze</th><th rowspan="2"></th></tr>
+              <tr><th>Today</th><th>TOM</th><th>Next Week</th><th>Next Month</th></tr>
+            </thead>
+            <tbody>${shown.length ? shown.map(row).join('') : `<tr><td colspan="9" class="list-empty">${items.length ? 'Nothing in this filter.' : 'No items yet. Add the first one below.'}</td></tr>`}</tbody>
+          </table></div>
+          ${snoozed.length && listFilter !== 'snoozed' ? `<p class="list-snz-note">&#128164; ${snoozed.length} snoozed item${snoozed.length === 1 ? '' : 's'} hidden until due &middot; <button data-list-filter="snoozed">Show them</button></p>` : ''}
+          <div class="list-add-row"><input type="text" id="list-new-item" placeholder="Add an item..." />${voiceMicButtonHtml('list-new-item')}<button class="list-addb" id="list-add-btn">+ Add</button></div>
+        </div>
+      </div>
+      ${delItem ? `
+      <div class="list-overlay on-top">
+        <div class="alarm-card">
+          <div class="alarm-glyph danger">&#9888;</div>
+          <p class="alarm-title">Are you sure? Delete "${escapeHtml(delItem.text)}" from the list?</p>
+          <p class="alarm-time">This can't be undone.</p>
+          <div class="alarm-actions">
+            <button class="alarm-done-btn danger" id="list-del-confirm">Delete</button>
+            <button class="alarm-dismiss-btn" id="list-del-cancel">Cancel</button>
+          </div>
+        </div>
+      </div>` : ''}`;
+  }
+
   function removeReminder(id) {
     reminders = reminders.filter(r => r.id !== id);
     save();
@@ -3696,6 +3897,7 @@
             <button data-group-remove="${r.id}" title="Out of this group (back in 5 min)" aria-label="Out of this group" style="border:none; background:#fde8e8; color:#c62828; border-radius:8px; width:32px; height:30px; font-size:15px; cursor:pointer;">&#10005;</button>
             ${gfNow === 'x' ? `<button data-group-unmark-ask="${r.id}" title="Remove from the ✕ list (rejoins the normal group in 5 min)" style="border:1px solid #1D9E75; background:var(--card); color:#0F6E56; border-radius:8px; padding:3px 6px; font-size:11px; font-weight:600; cursor:pointer; font-family:inherit;">Remove</button>` : ''}
             <button data-group-edit="${r.id}" title="Edit this reminder" style="border:1px solid var(--line); background:var(--card); color:var(--ink); border-radius:8px; padding:3px 6px; font-size:11px; font-weight:600; cursor:pointer; font-family:inherit; width:100%;">Edit</button>
+            ${listBtnHtml(r, 'row')}
             <button data-group-delete-ask="${r.id}" title="Delete this reminder (moves to Trash)" aria-label="Delete reminder" style="border:1px solid #f3b4b4; background:var(--card); color:#c62828; border-radius:8px; padding:3px 6px; font-size:11px; font-weight:600; cursor:pointer; font-family:inherit;">Delete</button>
           </span>
         </div>`;
@@ -4021,6 +4223,21 @@
     const timeField = document.getElementById('add-popup-time');
     const savedTimeValue = timeField ? timeField.value : nowLocalInputValue();
 
+    // List window: keep what's being typed, and where it's scrolled.
+    const listAddField = document.getElementById('list-new-item');
+    const listAddValue = listAddField ? listAddField.value : '';
+    const listAddFocused = document.activeElement === listAddField || listKeepAddFocus;
+    listKeepAddFocus = false;
+    const listActive = document.activeElement;
+    const listEditFocusId = listActive && listActive.dataset && listActive.dataset.listEdit ? listActive.dataset.listEdit : null;
+    const listEditValue = listEditFocusId ? listActive.value : null;
+    const listEditCaret = listEditFocusId ? listActive.selectionStart : null;
+    const listOvBefore = document.querySelector('[data-list-view]');
+    const listViewBefore = listOvBefore ? listOvBefore.dataset.listView : null;
+    const listScrollTop = listOvBefore ? listOvBefore.scrollTop : 0;
+    const listWrapBefore = listOvBefore ? listOvBefore.querySelector('.list-tbl-wrap') : null;
+    const listScrollLeft = listWrapBefore ? listWrapBefore.scrollLeft : 0;
+
     const searchField = document.getElementById('search-input');
     const searchWasFocused = document.activeElement === searchField;
     const savedSearchCaret = searchField ? searchField.selectionStart : null;
@@ -4161,6 +4378,7 @@
       ${pendingGroup4AM ? renderGroup4AMConfirm() : ''}
       ${pendingGroupDown ? renderGroupDownConfirm() : ''}
       ${pendingGroupUnmark ? renderGroupUnmarkConfirm() : ''}
+      ${listOpenId ? renderListPopup() : ''}
     `;
 
     // Nothing on screen changed → leave the page alone entirely. Most
@@ -4200,6 +4418,23 @@
       }
     }
 
+    {
+      const ov = document.querySelector('[data-list-view]');
+      if (ov) {
+        if (ov.dataset.listView === listViewBefore) {
+          ov.scrollTop = listScrollTop;
+          const w = ov.querySelector('.list-tbl-wrap'); if (w) w.scrollLeft = listScrollLeft;
+          const add = document.getElementById('list-new-item');
+          if (add && listAddValue) add.value = listAddValue;
+        }
+        if (listEditFocusId) {
+          const el = ov.querySelector(`[data-list-edit="${listEditFocusId}"]`);
+          if (el) { el.value = listEditValue; el.focus(); try { el.setSelectionRange(listEditCaret, listEditCaret); } catch (e) {} }
+        } else if (listAddFocused) {
+          const add = document.getElementById('list-new-item'); if (add) add.focus();
+        }
+      }
+    }
     if (savedFolderPickerKey !== null && openFolderPicker === savedFolderPickerKey) {
       const folderListAfter = document.querySelector('.folder-picker-list');
       if (folderListAfter) folderListAfter.scrollTop = savedFolderScroll;
@@ -4490,6 +4725,7 @@
           <button class="edit-btn" style="background:var(--ember-soft); color:var(--ember);" data-delete-from-card="${r.id}">Delete</button>
           <button class="edit-btn" data-edit-id="${r.id}">Edit</button>
           <button class="edit-btn copy-btn" data-copy-id="${r.id}">Copy</button>
+          ${listBtnHtml(r, 'card')}
         </div>` : ''}
       </div>
     `;
@@ -5006,6 +5242,7 @@
             <button class="alarm-dismiss-btn" id="alarm-edit" data-alarm-id="${displayId}" style="flex:1;">Edit</button>
             <button class="alarm-dismiss-btn" id="alarm-delete" data-alarm-id="${displayId}" style="flex:1;">Delete</button>
             <button class="alarm-dismiss-btn copy-btn" data-copy-id="${r.id}" style="flex:1;">Copy</button>
+            ${listBtnHtml(r, 'alarm')}
           </div>
           <p class="snooze-label">Priority</p>
           <div class="priority-row" style="justify-content:center; margin:0 0 16px;">
@@ -5341,6 +5578,27 @@
   delegate('#folder-run-resume-cancel', () => { folderRunPausedAsk = null; render(); });
   delegate('[data-edit-folder]', el => (() => startEditFolder(el.dataset.editFolder))());
   delegate('[data-copy-id]', el => copyReminderText(el.dataset.copyId, el));
+  delegate('[data-list-open]', el => openList(el.dataset.listOpen));
+  delegate('#list-close-btn', () => closeList());
+  delegate('[data-list-filter]', el => { listFilter = el.dataset.listFilter; render(); });
+  delegate('[data-list-oc]', el => listToggleOpen(el.dataset.listOc));
+  delegate('[data-list-tick]', el => listSetTick(el.dataset.listTick, el.checked));
+  delegate('[data-list-tickhead]', el => listTickShown(el.checked));
+  delegate('[data-list-tickall]', el => listTickShown(el.dataset.listTickall === '1'));
+  delegate('[data-list-sz]', el => listSnooze(el.dataset.listSzId, el.dataset.listSz));
+  delegate('[data-list-unsnooze]', el => listUnsnooze(el.dataset.listUnsnooze));
+  delegate('[data-list-unsnooze-all]', () => listUnsnoozeAll());
+  delegate('[data-list-del]', el => { pendingListDelete = el.dataset.listDel; render(); });
+  delegate('#list-del-confirm', () => listDeleteConfirmed());
+  delegate('#list-del-cancel', () => { pendingListDelete = null; render(); });
+  delegate('#list-add-btn', () => listAddItem());
+  // Item text is saved when you press Enter or tap away.
+  document.addEventListener('change', e => { const t = e.target; if (t && t.dataset && t.dataset.listEdit) listEditText(t.dataset.listEdit, t.value); });
+  document.addEventListener('keydown', e => {
+    const t = e.target; if (!t || e.key !== 'Enter') return;
+    if (t.id === 'list-new-item') { e.preventDefault(); listAddItem(); }
+    else if (t.dataset && t.dataset.listEdit) { e.preventDefault(); t.blur(); }
+  });
   delegate('[data-view-folder]', el => (() => viewFolderReminders(el.dataset.viewFolder))());
   delegate('[data-trash-pick]', el => (() => toggleTrashPick(el.dataset.trashPick))());
   delegate('[data-trash-restore]', el => (() => restoreFromTrash(el.dataset.trashRestore))());
