@@ -3665,6 +3665,16 @@
   let groupUndo = null;           // last group action, for "Previous"
   let groupRegular = false;       // regular popup walking this group's list
   let groupEditId = null;         // group row being edited (Edit button)
+  // Next / Back page for each tab (All, 1, ⭐, 🔊). This device, while open.
+  const groupPages = {};
+  function groupPageStep(dir) {
+    const f = settings.groupFilter || 'all';
+    const total = groupEligibleIds().length;
+    const pages = Math.max(1, Math.ceil(total / GROUP_SIZE));
+    groupPages[f] = (((groupPages[f] || 0) + dir) % pages + pages) % pages; // wraps round
+    groupIds = null; groupUndo = null; groupEditId = null;
+    render();
+  }
   function setPopupStyle(style) {
     popupStyle = style === 'group' ? 'group' : 'regular';
     try { localStorage.setItem(POPUP_STYLE_KEY, popupStyle); } catch (e) {}
@@ -3712,7 +3722,12 @@
         if (!ra || !rb) return 0;
         return (queueRank(ra) - queueRank(rb)) || (parseTime(ra.when) - parseTime(rb.when));
       });
-      const next = elig.slice(0, GROUP_SIZE);
+      // Next / Back: start from this tab's page (stays inside the list).
+      const f = settings.groupFilter || 'all';
+      const lastPage = Math.max(0, Math.ceil(elig.length / GROUP_SIZE) - 1);
+      if ((groupPages[f] || 0) > lastPage) groupPages[f] = lastPage;
+      const start = (groupPages[f] || 0) * GROUP_SIZE;
+      const next = elig.slice(start, start + GROUP_SIZE);
       groupIds = next.length ? next : null;
     }
     return groupIds;
@@ -4071,6 +4086,15 @@
     const held = groupPool().filter(id => !ids.includes(id) && isGroupHeld(id) && byId.has(id) && groupFilterMatches(byId.get(id))).length;
     const after = matchingQueued - ids.length - held;
     const rows = ids.map(id => byId.get(id)).filter(Boolean).map(r => groupRowHtml(r, gfNow)).join('');
+    const eligTotal = groupEligibleIds().length;
+    const pageStart = (groupPages[gfNow] || 0) * GROUP_SIZE;
+    const navBtn = 'border:1.5px solid var(--select); border-radius:16px; padding:6px 12px; font-size:12.5px; font-weight:700; cursor:pointer; font-family:inherit; white-space:nowrap;';
+    const pageNav = eligTotal > GROUP_SIZE ? `
+          <div style="display:flex; align-items:center; gap:6px; margin-top:10px;">
+            <button data-group-page="-1" style="${navBtn} background:var(--card); color:var(--select);">&larr; Back 10</button>
+            <span style="flex:1; text-align:center; font-size:12px; color:var(--muted);">Showing ${pageStart + 1}&ndash;${pageStart + ids.length} of ${eligTotal}</span>
+            <button data-group-page="1" style="${navBtn} background:var(--select); color:#ffffff;">Next 10 &rarr;</button>
+          </div>` : '';
     return `
       <div class="alarm-overlay">
         <div class="alarm-card" style="max-width:460px;">
@@ -4080,6 +4104,7 @@
             <span style="font-size:14px; font-weight:700;">Group &middot; ${ids.length}</span>
           </div>
           ${badge}
+          ${pageNav}
           <div style="margin:10px 0 12px;">${rows}</div>
           <p class="snooze-label">Snooze all ${ids.length} for</p>
           <div class="snooze-grid" style="grid-template-columns:repeat(6, 1fr);">
@@ -5605,6 +5630,7 @@
   delegate('[data-popup-mode]', el => setPopupMode(el.dataset.popupMode));
   delegate('[data-group-filter]', el => setGroupFilter(el.dataset.groupFilter));
   delegate('[data-group-ra]', () => setGroupRA(true));
+  delegate('[data-group-page]', el => groupPageStep(parseInt(el.dataset.groupPage, 10)));
   delegate('[data-ra-go]', () => readAloudStart());
   delegate('[data-ra-stop]', () => readManualStop());
   delegate('[data-desktop-nav]', el => (() => goToDesktopNav(el.dataset.desktopNav))());
