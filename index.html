@@ -1143,6 +1143,14 @@
   let readPanelOpen = false;
   let readPicks = (readLoad(READ_PICKS_KEY, ['1P']) || []).filter(x => READ_OPTS.includes(x));
   let readSpeed = [0.8, 1, 1.3].includes(readLoad(READ_SPEED_KEY, 1)) ? readLoad(READ_SPEED_KEY, 1) : 1;
+  // Repeat each reminder 1-5 times before going to the next (this device).
+  // Applies to normal, PP / P take-over and ⭐ star reads. A reminder read
+  // 3 times still counts as one reminder (for "every 5th" and Read carries on).
+  const READ_REPEAT_KEY = 'reminders_read_repeat_v1';
+  let readRepeat = (() => { const v = parseInt(readLoad(READ_REPEAT_KEY, 1), 10); return v >= 1 && v <= 5 ? v : 1; })();
+  let readRepNow = 0; // which repeat is being spoken now (0 = not repeating)
+  function setReadRepeat(v) { v = parseInt(v, 10); if (!(v >= 1 && v <= 5)) v = 1; readRepeat = v; readSaveKey(READ_REPEAT_KEY, v); render(); }
+  function readRepSuffix() { return (readRunning && readRepeat > 1 && readRepNow) ? ` · ${readRepNow} of ${readRepeat}` : ''; }
   let readDone = new Set(readLoad(READ_DONE_KEY, []));
   const READ_HISTORY_KEY = 'reminders_read_history_v1';
   let readHistory = (readLoad(READ_HISTORY_KEY, []) || []).filter(h => h && h.id); // newest first
@@ -1348,6 +1356,20 @@
     });
   }
   function readSay(text) { return readUsingGoogle() ? playLine(text) : speakLine(text); }
+  // Says the same line readRepeat times. Stops early on Stop, a snooze /
+  // check / delete of the reminder (skip), lock-screen Next, or a failure.
+  async function readSayRepeat(text) {
+    const n = readRepeat;
+    let res = { ok: true, started: true };
+    for (let k = 1; k <= n; k++) {
+      readRepNow = n > 1 ? k : 0;
+      readUpdateUI();
+      res = await readSay(text);
+      if (readStopFlag || readSkipFlag || readNextFlag || res.fatal || !res.ok || !res.started) break;
+    }
+    readRepNow = 0;
+    return res;
+  }
   // Lock-screen controls and the title shown there.
   let readNextFlag = false;
   function readMediaSession(r, i, n, mode) {
@@ -1448,7 +1470,7 @@
     // RA tab open: redraw it when the reading moves on (popup only, so the
     // main page's search box etc. is untouched).
     if (groupRA && popupStyle === 'group' && document.querySelector('[data-ra-view]')) {
-      const k = readRunning + '|' + readCurrentId + '|' + (readHistory[0] ? readHistory[0].id + readHistory[0].at : '');
+      const k = readRunning + '|' + readCurrentId + '|' + readRepNow + '|' + (readHistory[0] ? readHistory[0].id + readHistory[0].at : '');
       if (k !== readRAKey) { readRAKey = k; render(); return; }
     }
     const st = document.querySelector('.read-status');
@@ -1503,7 +1525,7 @@
         readUpdateUI(); scrollToReading();
         readMediaSession(r, 0, 0, level === 'pp' ? 'Double priority' : 'Priority reminder');
         if (readUsingGoogle()) pool.filter(x => x !== r).slice(0, 2).forEach(x => ttsGet(readPrioText(level, x)).catch(() => {}));
-        const pres = await readSay(readPrioText(level, r));
+        const pres = await readSayRepeat(readPrioText(level, r));
         if (readStopFlag) break;
         if (readSkipFlag) { readSkipFlag = false; quickFails = 0; continue; }
         if (readNextFlag) { readNextFlag = false; quickFails = 0; continue; }
@@ -1521,7 +1543,7 @@
         readCurrentLevel = 's'; readCurrentId = sr.id;
         readMsg = readStarStatus();
         readUpdateUI(); scrollToReading(); readMediaSession(sr, 0, 0, 'Star reminder');
-        const sres = await readSay(readStarText(sr));
+        const sres = await readSayRepeat(readStarText(sr));
         if (readStopFlag) break;
         if (readSkipFlag) { readSkipFlag = false; quickFails = 0; continue; }
         if (readNextFlag) { readNextFlag = false; quickFails = 0; readNormalCount = 0; noteRead(sr); continue; }
@@ -1548,7 +1570,7 @@
         q.filter(r => r !== next && !readDone.has(readKeyOf(r))).slice(0, 2).forEach(r => ttsGet(readLine(r)).catch(() => {}));
         if (stars.length) ttsGet(readStarText(stars[readStarIdx % stars.length])).catch(() => {}); // next ⭐ ready too
       }
-      const res = await readSay(readLine(next));
+      const res = await readSayRepeat(readLine(next));
       if (readStopFlag) break;
       if (readSkipFlag) { readSkipFlag = false; quickFails = 0; continue; } // it was snoozed mid-sentence
       if (readNextFlag) { readNextFlag = false; quickFails = 0; readNormalCount++; readDone.add(readKeyOf(next)); saveReadDone(); noteRead(next); continue; } // lock-screen "next"
@@ -1647,11 +1669,11 @@
   }
   function setReadSpeed(v) { readSpeed = v; readSaveKey(READ_SPEED_KEY, v); render(); }
   function readStatusText() {
-    if (readRunning && readCurrentId && !readStopFlag && readCurrentLevel === 's') return readStarStatus();
-    if (readRunning && readCurrentId && !readStopFlag && readCurrentLevel !== 'n') return readPrioStatus(readCurrentLevel);
+    if (readRunning && readCurrentId && !readStopFlag && readCurrentLevel === 's') return readStarStatus() + readRepSuffix();
+    if (readRunning && readCurrentId && !readStopFlag && readCurrentLevel !== 'n') return readPrioStatus(readCurrentLevel) + readRepSuffix();
     if (readRunning && readCurrentId && !readStopFlag) {
       const q = readQueue(); const i = q.findIndex(r => r.id === readCurrentId);
-      if (i >= 0) return `Reading ${i + 1} of ${q.length}` + (readLap > 1 ? ` \u00b7 round ${readLap}` : '');
+      if (i >= 0) return `Reading ${i + 1} of ${q.length}` + (readLap > 1 ? ` \u00b7 round ${readLap}` : '') + readRepSuffix();
     }
     if ((readRunning && !readStopFlag) || readMsg) return readMsg;
     const q = readQueue();
@@ -1687,6 +1709,13 @@
       <p class="read-lab">Speed</p>
       <div style="display:flex; gap:5px; margin-bottom:12px;">
         ${[['Slow', 0.8], ['Normal', 1], ['Fast', 1.3]].map(([l, v]) => `<button class="read-speed ${readSpeed === v ? 'on' : ''}" data-read-speed="${v}">${l}</button>`).join('')}
+      </div>
+      <p class="read-lab">Repeat each reminder</p>
+      <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:12px;">
+        <select id="read-repeat-select" style="padding:6px 10px; border:1px solid var(--line); border-radius:8px; font-size:13px; font-family:inherit; background:#fff; color:#000;">
+          ${[1, 2, 3, 4, 5].map(n => `<option value="${n}" ${readRepeat === n ? 'selected' : ''}>${n} time${n === 1 ? '' : 's'}</option>`).join('')}
+        </select>
+        <span style="font-size:11.5px; color:#085041;">${readRepeat === 1 ? 'Each reminder is read once' : `Each reminder is read ${readRepeat} times, then the next one`}</span>
       </div>
       <div style="display:flex; gap:8px; flex-wrap:wrap;">
         <button class="read-btn" id="read-go-btn" style="background:var(--ember); color:#fff; flex:1; min-width:120px;">${readRunning ? '\ud83d\udd0a Reading\u2026' : '\u25b6 Read'}</button>
@@ -5611,6 +5640,7 @@
   const delegatedClicks = [];
   function delegate(sel, fn) { delegatedClicks.push([sel, fn]); }
   document.addEventListener('change', e => { if (e.target && e.target.id === 'tts-voice-select') setTtsVoice(e.target.value); });
+  document.addEventListener('change', e => { if (e.target && e.target.id === 'read-repeat-select') setReadRepeat(e.target.value); });
   delegate('#read-toggle-btn', () => { readPanelOpen = !readPanelOpen; render(); });
   delegate('[data-read-mark]', el => toggleReadMark(el.dataset.readMark));
   delegate('[data-star-mark]', el => toggleStarMark(el.dataset.starMark));
