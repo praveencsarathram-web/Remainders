@@ -1187,11 +1187,17 @@
     return `<button type="button" class="readmark-btn ${on ? 'on' : ''}" data-read-mark="${r.id}" title="${on ? 'Unmark (not read in Only \ud83d\udd0a marked)' : 'Mark for Read aloud'}" aria-pressed="${on}">&#128266;</button>`;
   }
   // ⭐ Star mark: lives on the reminder and syncs, like the 🔊 mark.
+  // Everywhere: PP on -> P + star + read; P on -> star + read; star on -> read.
+  // Only when switched on; switching off leaves the other marks alone.
+  function markForNewPTags(r, oldList, newList) {
+    const was = folderListOf(oldList), now = folderListOf(newList);
+    if (['PP', 'P'].some(t => now.includes(t) && !was.includes(t))) { r.starMark = true; r.readMark = true; }
+  }
   function toggleStarMark(id, alsoRead) {
     const r = reminders.find(x => x.id === id);
     if (!r) return;
     r.starMark = !r.starMark;
-    if (alsoRead && r.starMark) r.readMark = true;
+    if (r.starMark) r.readMark = true; // star on -> read on (everywhere)
     r.updated = Date.now(); r.version = (r.version || 1) + 1;
     logChange(r.id, r.title);
     save();
@@ -2530,7 +2536,7 @@
       if (trimmed) r.title = trimmed;
       r.when = whenValue ? new Date(whenValue).toISOString() : null;
       if (liveEditPriority) r.priority = liveEditPriority;
-      if (liveEditFolders) r.folders = liveEditFolders;
+      if (liveEditFolders) { markForNewPTags(r, r.folders, liveEditFolders); r.folders = liveEditFolders; }
       r.suppressedUntil = null;
       r.updated = Date.now(); r.version = (r.version || 1) + 1; logChange(r.id, r.title);
     }
@@ -2665,7 +2671,7 @@
     if (context === 'edit' && isMultiTarget(id)) { requestBulkFolder(id, name, false); return; }
     if (context === 'add') {
       if (tagTurnsOnP1(addFolders, name)) addPriority = 1;
-      addFolders = applyTagToggle(addFolders, name, false);
+      if (tagTurnsOnP1(addFolders, name)) { addStarMark = true; addReadMark = true; } addFolders = applyTagToggle(addFolders, name, false);
     } else if (context === 'filter') {
       if (folderFilterSelection.includes(name)) folderFilterSelection = folderFilterSelection.filter(f => f !== name);
       else folderFilterSelection = folderFilterSelection.concat([name]);
@@ -2686,7 +2692,7 @@
       if (!r) return;
       const cur = folderListOf(r.folders);
       if (tagTurnsOnP1(cur, name)) r.priority = 1;
-      r.folders = applyTagToggle(cur, name, false);
+      r.folders = applyTagToggle(cur, name, false); markForNewPTags(r, cur, r.folders);
       r.updated = Date.now(); r.version = (r.version || 1) + 1; logChange(r.id, r.title);
       save();
     }
@@ -2748,7 +2754,7 @@
       const cur = folderListOf(r.folders);
       if (cur.includes(name) === add) return; // already in the wanted state
       if (tagTurnsOnP1(cur, name)) r.priority = 1;
-      r.folders = applyTagToggle(cur, name, fallbackGeneral);
+      r.folders = applyTagToggle(cur, name, fallbackGeneral); markForNewPTags(r, cur, r.folders);
       r.updated = Date.now(); r.version = (r.version || 1) + 1; logChange(r.id, r.title);
     });
     save();
@@ -2784,7 +2790,7 @@
     ensureFolderExists(name);
     if (context === 'add') {
       if (tagTurnsOnP1(addFolders, name)) addPriority = 1;
-      addFolders = applyTagToggle(addFolders, name, false);
+      if (tagTurnsOnP1(addFolders, name)) { addStarMark = true; addReadMark = true; } addFolders = applyTagToggle(addFolders, name, false);
     } else if (context === 'alarmeditdraft') {
       const cur = alarmEditFolders || ['General'];
       if (tagTurnsOnP1(cur, name)) alarmEditPriority = 1;
@@ -2798,7 +2804,7 @@
       if (!r) return;
       const cur = folderListOf(r.folders);
       if (tagTurnsOnP1(cur, name)) r.priority = 1;
-      r.folders = applyTagToggle(cur, name, true);
+      r.folders = applyTagToggle(cur, name, true); markForNewPTags(r, cur, r.folders);
       r.updated = Date.now(); r.version = (r.version || 1) + 1; logChange(r.id, r.title);
       save();
     }
@@ -3327,7 +3333,7 @@
       if (trimmed) r.title = trimmed;
       r.when = timeEl.value ? new Date(timeEl.value).toISOString() : null;
       if (alarmEditPriority) r.priority = alarmEditPriority;
-      if (alarmEditFolders) r.folders = alarmEditFolders.length ? alarmEditFolders : ['General'];
+      if (alarmEditFolders) { const nf = alarmEditFolders.length ? alarmEditFolders : ['General']; markForNewPTags(r, r.folders, nf); r.folders = nf; }
       r.suppressedUntil = null;
       r.updated = Date.now(); r.version = (r.version || 1) + 1; logChange(r.id, r.title);
       save(); // also prunes the queue automatically if this is no longer due
@@ -5491,7 +5497,7 @@
     const addReadMarkBtn = document.getElementById('add-read-mark');
     if (addReadMarkBtn) addReadMarkBtn.addEventListener('click', () => { addReadMark = !addReadMark; render(); });
     const addStarMarkBtn = document.getElementById('add-star-mark');
-    if (addStarMarkBtn) addStarMarkBtn.addEventListener('click', () => { addStarMark = !addStarMark; render(); });
+    if (addStarMarkBtn) addStarMarkBtn.addEventListener('click', () => { addStarMark = !addStarMark; if (addStarMark) addReadMark = true; render(); });
     const addSubmitBtn = document.getElementById('add-submit-btn');
     if (addSubmitBtn) addSubmitBtn.addEventListener('click', submitAddPopup);
     const addCancelBtn = document.getElementById('add-cancel-btn');
