@@ -1054,7 +1054,7 @@
   }
   function setGroupFilter(f) {
     // Switching tab always opens the tab at page 1-10.
-    if (GROUP_FILTERS.includes(f)) groupPages[f] = 0;
+    groupPage = null; // switching tab always opens a fresh first 10
     readPageLast = null; readPageJump = null; readPageResume = null; readPageRound = 1;
     if (groupRA) { groupRA = false; try { localStorage.setItem(GROUP_RA_KEY, '0'); } catch (e) {} if (f === settings.groupFilter) { groupIds = null; render(); return; } }
     if (!GROUP_FILTERS.includes(f) || f === settings.groupFilter) { groupIds = null; render(); return; }
@@ -1553,9 +1553,10 @@
     return alarmQueue.length > 0;
   }
   function readPageRows() {
-    const ids = groupLivePage(true); // reading includes PP / P not shown yet
+    const ids = (ensureGroup() || []).concat(groupHiddenLive()); // waiting PP / P are read at once
     const byId = new Map(reminders.map(x => [x.id, x]));
-    return ids.map(id => byId.get(id)).filter(r => r && !r.trashed && !r.done && r.when && isDue(r));
+    return ids.map(id => byId.get(id)).filter(r => r && !r.trashed && !r.done && r.when && isDue(r))
+      .sort((a, b) => groupKeyCmp(groupKey(a), groupKey(b)));
   }
   function readPageText(r) {
     if (inFolder(r, 'PP')) return readPrioText('pp', r);
@@ -1564,7 +1565,7 @@
   }
   function readPageLabel(n) {
     const f = settings.groupFilter || 'all';
-    const start = (groupPages[f] || 0) * GROUP_SIZE + 1;
+    const start = groupPageStart() + 1;
     return `${readTabLabel(f)} tab \u00b7 page ${start}\u2013${start + Math.max(0, n - 1)}`;
   }
   // A PP / P just fell due: if it landed on the page being read, read it now.
@@ -3855,14 +3856,12 @@
   let groupUndo = null;           // last group action, for "Previous"
   let groupRegular = false;       // regular popup walking this group's list
   let groupEditId = null;         // group row being edited (Edit button)
-  // Next / Back page for each tab (All, 1, ⭐, 🔊). This device, while open.
-  const groupPages = {};
+  // Next 10 = the 10 after the last row of this page; Back 10 = the 10
+  // before its first row (nothing is skipped when rows were snoozed).
   function groupPageStep(dir) {
-    const f = settings.groupFilter || 'all';
-    const total = groupEligibleIds().length;
-    const pages = Math.max(1, Math.ceil(total / GROUP_SIZE));
-    groupPages[f] = (((groupPages[f] || 0) + dir) % pages + pages) % pages; // wraps round
-    groupIds = null; groupUndo = null; groupEditId = null;
+    groupBuildPage(dir > 0 ? 'next' : 'back');
+    groupUndo = null; groupEditId = null;
+    readPageLast = null; readPageJump = null; readPageResume = null; readPageRound = 1;
     render();
   }
   function setPopupStyle(style) {
@@ -3918,58 +3917,88 @@
     [...groupHiddenNew].forEach(id => { if (!alarmQueue.includes(id)) groupHiddenNew.delete(id); });
     return [...groupHiddenNew];
   }
-  function groupLivePage(includeHidden) {
+  /* Fixed pages. A page is the 10 reminders taken when it opens (tab
+     switch, Next / Back, popup opening). Snoozed / removed rows leave a gap;
+     nothing slides in. Only PP / P join, when you tap the 🔔 bar. When every
+     row is gone, the next 10 come in by themselves. */
+  let groupPage = null;      // { f, ids, firstKey, lastKey }
+  let groupKeptThisPass = false;
+  function groupKey(r) { return [queueRank(r), parseTime(r.when), r.id]; }
+  function groupKeyCmp(a, b) { return (a[0] - b[0]) || (a[1] - b[1]) || (a[2] < b[2] ? -1 : a[2] > b[2] ? 1 : 0); }
+  // The tab's whole order: PP oldest first, then P oldest first, then the tab's own order.
+  function groupOrdered(includeHidden) {
     const byId = new Map(reminders.map(x => [x.id, x]));
-    let elig = groupEligibleIds();
+    let elig = groupEligibleIds().filter(id => byId.has(id));
     if (!includeHidden) { groupHiddenLive(); elig = elig.filter(id => !groupHiddenNew.has(id)); }
-    elig.sort((a, b) => {
-      const ra = byId.get(a), rb = byId.get(b);
-      if (!ra || !rb) return 0;
-      return (queueRank(ra) - queueRank(rb)) || (parseTime(ra.when) - parseTime(rb.when));
-    });
-    const f = settings.groupFilter || 'all';
-    const lastPage = Math.max(0, Math.ceil(elig.length / GROUP_SIZE) - 1);
-    if ((groupPages[f] || 0) > lastPage) groupPages[f] = lastPage;
-    const start = (groupPages[f] || 0) * GROUP_SIZE;
-    return elig.slice(start, start + GROUP_SIZE);
+    return elig.map(id => byId.get(id)).sort((a, b) => groupKeyCmp(groupKey(a), groupKey(b)));
   }
-  /* Hold the page still while you're using it: after any tap, scroll or
-     key in the popup, the rows don't move for 5 seconds. A PP / P that
-     falls due meanwhile shows a bar ("tap to show"); the page updates when
-     you tap it or after 5 seconds without touching. Read aloud still reads
-     the new one straight away. */
-  const GROUP_STILL_MS = 5000;
-  let groupTouchAt = 0, groupStillTimer = null, groupFrozen = null, groupForceFresh = false, groupPendingNew = [];
-  function markGroupTouch() {
-    groupTouchAt = Date.now();
-    clearTimeout(groupStillTimer);
-    groupStillTimer = setTimeout(() => { lastRootHtml = null; render(); }, GROUP_STILL_MS + 100);
+  function groupSetPage(f, list) {
+    const ids = list.slice(0, GROUP_SIZE).map(r => r.id);
+    groupPage = { f, ids, firstKey: list.length ? groupKey(list[0]) : null, lastKey: list.length ? groupKey(list[Math.min(list.length, GROUP_SIZE) - 1]) : null };
   }
-  ['pointerdown', 'touchstart', 'wheel', 'keydown', 'scroll'].forEach(ev => document.addEventListener(ev, e => {
-    const t = e.target;
-    if (t && t.closest && t.closest('.alarm-overlay')) markGroupTouch();
-  }, { capture: true, passive: true }));
-  function ensureGroup() {
-    const live = groupLivePage();
+  // how: 'fresh' (first 10, PP / P waiting behind the bar included), 'next', 'back'
+  function groupBuildPage(how) {
     const f = settings.groupFilter || 'all';
-    const key = f + '|' + (groupPages[f] || 0);
-    const holding = !groupForceFresh && groupFrozen && groupFrozen.key === key && (Date.now() - groupTouchAt) < GROUP_STILL_MS;
-    if (holding) {
-      const ok = new Set(groupEligibleIds());
-      const ids = groupFrozen.ids.filter(id => ok.has(id) && !groupHiddenNew.has(id)); // only rows you snoozed / removed go
-      if (ids.length) {
-        groupPendingNew = groupHiddenLive();
-        groupFrozen.ids = ids;
-        groupIds = ids;
-        return groupIds;
-      }
+    if (how === 'fresh' || !groupPage || groupPage.f !== f) {
+      groupHiddenNew.clear();
+      groupSetPage(f, groupOrdered(true));
+      return;
     }
-    groupForceFresh = false;
-    groupFrozen = { key, ids: live.slice() };
+    const all = groupOrdered(false);
+    if (how === 'next') {
+      const after = groupPage.lastKey ? all.filter(r => groupKeyCmp(groupKey(r), groupPage.lastKey) > 0) : all;
+      groupSetPage(f, after.length ? after : all); // after the last page: round to the start
+    } else {
+      const before = groupPage.firstKey ? all.filter(r => groupKeyCmp(groupKey(r), groupPage.firstKey) < 0) : [];
+      if (before.length) groupSetPage(f, before.slice(-GROUP_SIZE));
+      else { const last = all.length % GROUP_SIZE || GROUP_SIZE; groupSetPage(f, all.slice(Math.max(0, all.length - last))); } // round to the last page
+    }
+  }
+  // Rows of the current page still due (gaps stay gaps).
+  function groupPageShown() {
+    if (!groupPage) return [];
+    const ok = new Set(groupEligibleIds());
+    return groupPage.ids.filter(id => ok.has(id) && !groupHiddenNew.has(id));
+  }
+  function ensureGroup() {
+    groupKeptThisPass = true;
+    const f = settings.groupFilter || 'all';
+    if (!groupPage || groupPage.f !== f) groupBuildPage('fresh');
+    let ids = groupPageShown();
+    if (!ids.length) { // every row done: the next 10 come in by themselves
+      groupBuildPage('next');
+      ids = groupPageShown();
+      if (!ids.length) { groupBuildPage('fresh'); ids = groupPageShown(); }
+    }
+    groupIds = ids.length ? ids : null;
     groupPendingNew = groupHiddenLive();
-    groupIds = live.length ? live : null;
     return groupIds;
   }
+  // 🔔 bar tapped: the waiting PP / P join the page in their place; the page
+  // stays at 10 (bottom rows move on to the next page).
+  function groupShowNew() {
+    const waiting = groupHiddenLive();
+    groupHiddenNew.clear();
+    if (groupPage && waiting.length) {
+      const byId = new Map(reminders.map(x => [x.id, x]));
+      const rows = groupPageShown().concat(waiting).map(id => byId.get(id)).filter(Boolean)
+        .sort((a, b) => groupKeyCmp(groupKey(a), groupKey(b))).slice(0, GROUP_SIZE);
+      groupPage.ids = rows.map(r => r.id);
+      if (rows.length) groupPage.lastKey = groupKey(rows[rows.length - 1]);
+      if (rows.length && groupKeyCmp(groupKey(rows[0]), groupPage.firstKey || groupKey(rows[0])) < 0) groupPage.firstKey = groupKey(rows[0]);
+    }
+    groupPendingNew = [];
+    render();
+  }
+  // Position of the page in the tab, for "Showing x–y of n".
+  function groupPageStart() {
+    const ids = groupIds || [];
+    if (!ids.length) return 0;
+    const all = groupOrdered(false);
+    const i = all.findIndex(r => r.id === ids[0]);
+    return i < 0 ? 0 : i;
+  }
+  let groupPendingNew = [];
   function groupNewBarHtml() {
     if (!groupPendingNew.length) return '';
     const byId = new Map(reminders.map(x => [x.id, x]));
@@ -4340,7 +4369,7 @@
     const after = matchingQueued - ids.length - held;
     const rows = ids.map(id => byId.get(id)).filter(Boolean).map(r => groupRowHtml(r, gfNow)).join('');
     const eligTotal = groupEligibleIds().length;
-    const pageStart = (groupPages[gfNow] || 0) * GROUP_SIZE;
+    const pageStart = groupPageStart();
     const navBtn = 'border:1.5px solid var(--select); border-radius:16px; padding:6px 12px; font-size:12.5px; font-weight:700; cursor:pointer; font-family:inherit; white-space:nowrap;';
     const pageNav = eligTotal > GROUP_SIZE ? `
           <div style="display:flex; align-items:center; gap:6px; margin-top:10px;">
@@ -4378,6 +4407,8 @@
   }
   // What the popup area shows: folder run → group (or its regular walk) → regular.
   function renderPopupArea() {
+    // While the group popup (or its edit / regular walk) is up, keep its page.
+    if (popupStyle === 'group' && !folderRun && alarmQueue.length) groupKeptThisPass = true;
     if (folderRun) return folderRun.ids.length ? renderAlarm() : '';
     if (!alarmQueue.length) { groupRegular = false; return ''; }
     if (popupStyle === 'group') {
@@ -4550,7 +4581,7 @@
     if (folderRun) return 'f:' + folderRun.folder + ':' + (folderRun.ids[0] || '');
     if (popupStyle === 'group' && !groupRegular && groupEditId) return 'ge:' + groupEditId;
     if (popupStyle === 'group' && !groupRegular && groupRA) return 'ra';
-    if (popupStyle === 'group' && !groupRegular) { const f = settings.groupFilter || 'all'; return 'g:' + f + ':' + (groupPages[f] || 0); }
+    if (popupStyle === 'group' && !groupRegular) { const f = settings.groupFilter || 'all'; return 'g:' + f + ':' + (groupPage && groupPage.firstKey ? groupPage.firstKey[2] : ''); }
     return 'r:' + (lockedAlarmId || '');
   }
   function render() {
@@ -4656,6 +4687,7 @@
     const visibleCount = reminders.filter(r => !r.trashed).length;
     const trashCount = reminders.filter(r => r.trashed).length;
 
+    groupKeptThisPass = false;
     const rootHtml = `
       <div class="brand-logo"><img src="${LOGO_URL}" alt="TLS Solutions" /></div>
       <div class="header">
@@ -4749,6 +4781,7 @@
     // Nothing on screen changed → leave the page alone entirely. Most
     // background ticks change nothing, and rebuilding identical content
     // is what made the screen flicker.
+    if (!groupKeptThisPass) { groupPage = null; groupHiddenNew.clear(); } // popup closed: opens fresh next time
     const sidebarEl = document.getElementById('app-sidebar');
     const sidebarHtml = sidebarEl ? renderSidebar() : '';
     if (rootHtml === lastRootHtml && sidebarHtml === lastSidebarHtml && root.childElementCount) {
@@ -5952,7 +5985,7 @@
   delegate('#confirm-group-unmark-btn', () => { const id = pendingGroupUnmark; pendingGroupUnmark = null; if (id) removeFromGroup(id, true); else render(); });
   delegate('#cancel-group-unmark-btn', () => { pendingGroupUnmark = null; render(); });
   delegate('#group-undo-btn', undoGroupAction);
-  delegate('#group-show-new', () => { groupHiddenNew.clear(); groupForceFresh = true; groupPendingNew = []; render(); });
+  delegate('#group-show-new', () => groupShowNew());
   delegate('#exit-folder-run-btn', () => endFolderRun(false));
   delegate('#folder-run-done-close', () => { folderRunDone = null; render(); });
   delegate('#folder-run-resume-btn', () => { const name = folderRunPausedAsk; folderRunPausedAsk = null; alertsPaused = false; folderRunNote = ''; startFolderRun(name); });
