@@ -1054,7 +1054,7 @@
     if (groupRA) { groupRA = false; try { localStorage.setItem(GROUP_RA_KEY, '0'); } catch (e) {} if (f === settings.groupFilter) { render(); return; } }
     if (!GROUP_FILTERS.includes(f) || f === settings.groupFilter) return;
     settings = Object.assign(cleanSettings(settings), { groupFilter: f, groupFilterUpdated: Date.now() });
-    groupIds = null; groupUndo = null; // rebuild the group straight away
+    groupIds = null; groupUndo = null; groupPPOnTop.clear(); // rebuild the group straight away
     save();
     render();
   }
@@ -1532,16 +1532,64 @@
     return list.sort((a, b) => (queueRank(a) - queueRank(b)) || (parseTime(a.when) - parseTime(b.when)));
   }
   function setReadTabMode(on) { readTabMode = !!on; readSaveKey(READ_TAB_KEY, readTabMode); render(); }
-  function readTabStartOver() { const f = readTabNow(); readTabDone[f] = new Set(); readTabLap[f] = 1; saveReadTabDone(); readMsg = ''; }
+  /* ---- Read this tab = read this page ----
+     On, and the Group popup is on screen: Read aloud reads only the rows on
+     the page shown, round and round. A PP that falls due is put on top of
+     the page and read straight away; P that fall due take their normal
+     place. No separate PP / P take-over and no ⭐ every-5th while reading a
+     page. Regular popup, RA tab or no popup: normal reading. */
+  let readPageLast = null;   // last row read on the page (carry on after it)
+  let readPageJump = null;   // PP just put on top: read it next
+  let readPageResume = null; // where to carry on after the jump
+  let readPageRound = 1;
+  function readPageMode() {
+    if (!readTabMode || alertsPaused || editingId || folderRun || folderRunDone) return false;
+    if (popupStyle !== 'group' || groupRegular || groupRA || groupEditId) return false;
+    return alarmQueue.length > 0;
+  }
+  function readPageRows() {
+    const ids = ensureGroup() || [];
+    const byId = new Map(reminders.map(x => [x.id, x]));
+    return ids.map(id => byId.get(id)).filter(r => r && !r.trashed && !r.done && r.when && isDue(r));
+  }
+  function readPageText(r) {
+    if (inFolder(r, 'PP')) return readPrioText('pp', r);
+    if (inFolder(r, 'P')) return readPrioText('p', r);
+    return readLine(r);
+  }
+  function readPageLabel(n) {
+    const f = settings.groupFilter || 'all';
+    const start = (groupPages[f] || 0) * GROUP_SIZE + 1;
+    return `${readTabLabel(f)} tab \u00b7 page ${start}\u2013${start + Math.max(0, n - 1)}`;
+  }
+  // Called when PP reminders fall due: put them on top of the page on screen.
+  function readPagePutPPOnTop(list) {
+    if (!readPageMode() || !groupIds || !list.length) return;
+    list.slice().reverse().forEach(r => {
+      groupIds = [r.id].concat(groupIds.filter(id => id !== r.id));
+      groupPPOnTop.add(r.id);
+    });
+    while (groupIds.length > GROUP_SIZE) groupIds.pop(); // bottom row moves on
+    readPageJump = list[0].id;
+    if (readRunning && readCurrentLevel === 'g' && readCurrentId !== readPageJump) {
+      readSkipFlag = true;
+      try { window.speechSynthesis.cancel(); } catch (e) {}
+      if (readAudioStopCurrent) readAudioStopCurrent();
+    }
+  }
+  const groupPPOnTop = new Set(); // PP put on this page, whatever the tab
+  function readTabStartOver() { readPageLast = null; readPageJump = null; readPageResume = null; readPageRound = 1; readMsg = ''; }
   function readCheckCurrent() {
     if (!readRunning || !readCurrentId || readSkipFlag) return;
-    const level = readLevel();
-    const stillRight = readCurrentLevel === 't'
-      ? (level === 'n' && readTabMode && readTabNow() === readCurrentTab && readTabQueue().some(r => r.id === readCurrentId))
+    const pageMode = readPageMode();
+    const level = pageMode ? 'n' : readLevel();
+    const stillRight = readCurrentLevel === 'g'
+      ? (pageMode && readPageRows().some(r => r.id === readCurrentId))
+      : pageMode ? false
       : readCurrentLevel === 'n'
-      ? (level === 'n' && !readTabMode && readQueue().some(r => r.id === readCurrentId))
+      ? (level === 'n' && readQueue().some(r => r.id === readCurrentId))
       : readCurrentLevel === 's'
-      ? (level === 'n' && !readTabMode && readStarPool().some(r => r.id === readCurrentId))
+      ? (level === 'n' && readStarPool().some(r => r.id === readCurrentId))
       : (level === readCurrentLevel && readPriorityPool(level).some(r => r.id === readCurrentId));
     if (!stillRight) {
       readSkipFlag = true;
@@ -1557,14 +1605,14 @@
     }
     if (readEngine === 'google' && !ttsKey) { readMsg = 'Add your Google key below (or switch to Device voice).'; render(); return; }
     if (!readUsingGoogle() && !readSupported) { readMsg = 'This browser can\'t read aloud.'; render(); return; }
-    if (!readTabMode && !readPicks.length) { readMsg = 'Pick at least one: 1P, 1, 2P, 2, 3, 4, 5, PP or P.'; render(); return; }
+    if (!readPageMode() && !readPicks.length) { readMsg = 'Pick at least one: 1P, 1, 2P, 2, 3, 4, 5, PP or P.'; render(); return; }
     readRunning = true; readStopFlag = false; readMsg = '';
     try { if (readSupported && (window.speechSynthesis.speaking || window.speechSynthesis.pending)) window.speechSynthesis.cancel(); } catch (e) {}
     readNextFlag = false;
     let quickFails = 0;
     const prioWatch = setInterval(readCheckCurrent, 2000); // notices a PP / P falling due mid-sentence
     while (!readStopFlag) {
-      const level = readLevel();
+      const level = readPageMode() ? 'n' : readLevel(); // page mode: no take-over
       if (level !== 'n') {
         const pool = readPriorityPool(level);
         if (readCurrentLevel !== level) readPrioIdx[level] = 0; // fresh take-over starts at the oldest
@@ -1583,25 +1631,32 @@
         quickFails = 0; noteRead(r);
         continue;
       }
-      if (readTabMode) {
-        // Read this tab: only the Group popup tab, in its order, round and round.
-        const f = readTabNow();
-        const tq = readTabQueue(f);
-        if (!tq.length) { readMsg = `Nothing due in the ${readTabLabel(f)} tab.`; break; }
-        const dset = readTabDone[f];
-        const tnext = tq.find(r => !dset.has(readKeyOf(r)));
-        if (!tnext) { readTabDone[f] = new Set(); readTabLap[f]++; saveReadTabDone(); readMsg = 'All read. Starting again from 1\u2026'; readUpdateUI(); continue; }
-        const ti = tq.indexOf(tnext) + 1;
-        readCurrentLevel = 't'; readCurrentTab = f; readCurrentId = tnext.id; readMsg = '';
-        readUpdateUI(); scrollToReading(); readMediaSession(tnext, ti, tq.length);
-        if (readUsingGoogle()) tq.filter(r => r !== tnext && !dset.has(readKeyOf(r))).slice(0, 2).forEach(r => ttsGet(readLine(r)).catch(() => {}));
-        const tres = await readSayRepeat(readLine(tnext));
+      if (readPageMode()) {
+        // Read this page: only the rows on the Group popup page, round and round.
+        const rows = readPageRows();
+        if (!rows.length) { readMsg = 'Nothing left on this page.'; break; }
+        let next = null, jumped = false;
+        if (readPageJump && rows.some(r => r.id === readPageJump)) {
+          next = rows.find(r => r.id === readPageJump); jumped = true;
+          if (readPageResume === null) readPageResume = readPageLast;
+        } else {
+          const idx = rows.findIndex(r => r.id === readPageLast);
+          if (idx === rows.length - 1) readPageRound++;
+          next = rows[(idx + 1) % rows.length];
+        }
+        readPageJump = null;
+        const pi = rows.indexOf(next) + 1;
+        readCurrentLevel = 'g'; readCurrentId = next.id; readMsg = '';
+        readUpdateUI(); scrollToReading(); readMediaSession(next, pi, rows.length);
+        if (readUsingGoogle()) rows.filter(r => r !== next).slice(0, 2).forEach(r => ttsGet(readPageText(r)).catch(() => {}));
+        const gres = await readSayRepeat(readPageText(next));
+        const after = () => { if (jumped) { readPageLast = readPageResume !== null ? readPageResume : next.id; readPageResume = null; } else readPageLast = next.id; };
         if (readStopFlag) break;
         if (readSkipFlag) { readSkipFlag = false; quickFails = 0; continue; }
-        if (readNextFlag) { readNextFlag = false; quickFails = 0; readTabDone[f].add(readKeyOf(tnext)); saveReadTabDone(); noteRead(tnext); continue; }
-        if (tres.fatal) { readMsg = tres.fatal; break; }
-        if (!tres.ok || !tres.started) { if (++quickFails >= 2) { readMsg = 'Your device didn\'t play the sound. Check the volume, then tap \u25b6 Read again.'; break; } continue; }
-        quickFails = 0; readTabDone[f].add(readKeyOf(tnext)); saveReadTabDone(); noteRead(tnext);
+        if (readNextFlag) { readNextFlag = false; quickFails = 0; after(); noteRead(next); continue; }
+        if (gres.fatal) { readMsg = gres.fatal; break; }
+        if (!gres.ok || !gres.started) { if (++quickFails >= 2) { readMsg = 'Your device didn\'t play the sound. Check the volume, then tap \u25b6 Read again.'; break; } continue; }
+        quickFails = 0; after(); noteRead(next);
         continue;
       }
       readCurrentLevel = 'n';
@@ -1740,19 +1795,17 @@
   function setReadSpeed(v) { readSpeed = v; readSaveKey(READ_SPEED_KEY, v); render(); }
   function readStatusText() {
     if (readRunning && readCurrentId && !readStopFlag && readCurrentLevel === 's') return readStarStatus() + readRepSuffix();
-    if (readRunning && readCurrentId && !readStopFlag && readCurrentLevel === 't') {
-      const f = readCurrentTab, tq = readTabQueue(f), i = tq.findIndex(r => r.id === readCurrentId);
-      return `${readTabLabel(f)} tab \u00b7 Reading ${i + 1} of ${tq.length}` + (readTabLap[f] > 1 ? ` \u00b7 round ${readTabLap[f]}` : '') + readRepSuffix();
+    if (readRunning && readCurrentId && !readStopFlag && readCurrentLevel === 'g') {
+      const rows = readPageRows(), i = rows.findIndex(r => r.id === readCurrentId);
+      return `${readPageLabel(rows.length)} \u00b7 Reading ${i + 1} of ${rows.length}` + (readPageRound > 1 ? ` \u00b7 round ${readPageRound}` : '') + readRepSuffix();
     }
     if (readRunning && readCurrentId && !readStopFlag && readCurrentLevel !== 'n') return readPrioStatus(readCurrentLevel) + readRepSuffix();
-    if (readTabMode) {
+    if (readPageMode()) {
       if ((readRunning && !readStopFlag) || readMsg) return readMsg;
-      const f = readTabNow(), tq = readTabQueue(f), lbl = readTabLabel(f);
-      if (!tq.length) return `Read this tab: nothing due in the ${lbl} tab right now.`;
-      const dn = tq.filter(r => readTabDone[f].has(readKeyOf(r))).length;
-      if (!dn) return `${lbl} tab \u00b7 ${tq.length} due \u00b7 Read starts at 1.`;
-      const np = tq.findIndex(r => !readTabDone[f].has(readKeyOf(r))) + 1;
-      return `${lbl} tab \u00b7 Paused \u00b7 ${dn} of ${tq.length} read \u00b7 Read carries on at ${np}.`;
+      const rows = readPageRows();
+      if (!rows.length) return 'Nothing on this page right now.';
+      const idx = rows.findIndex(r => r.id === readPageLast);
+      return `${readPageLabel(rows.length)} \u00b7 ${rows.length} reminder${rows.length === 1 ? '' : 's'} \u00b7 Read starts at ${(idx + 1) % rows.length + 1}.`;
     }
     if (readRunning && readCurrentId && !readStopFlag) {
       const q = readQueue(); const i = q.findIndex(r => r.id === readCurrentId);
@@ -1800,7 +1853,7 @@
         <button class="read-speed ${readAuto ? 'on' : ''}" data-read-auto="1">On</button>
         <button class="read-speed ${!readAuto ? 'on' : ''}" data-read-auto="0">Off</button>
       </div>
-      <p class="read-lab">Read only the Group popup tab${readTabMode ? ` &middot; now: <b>${readTabLabel(readTabNow())}</b> (chips and &#11088; every ${READ_STAR_EVERY}th are not used)` : ''}</p>
+      <p class="read-lab">Read this tab: only the Group popup page on screen, round and round${readTabMode ? ` &middot; <b>On</b> (works while the Group popup is open; otherwise normal reading)` : ''}</p>
       <div style="display:flex; gap:6px; margin-bottom:12px;">
         <button class="read-speed ${readTabMode ? 'on' : ''}" data-read-tab="1">On</button>
         <button class="read-speed ${!readTabMode ? 'on' : ''}" data-read-tab="0">Off</button>
@@ -3714,6 +3767,8 @@
     });
     // During a folder popup run nothing from outside interrupts — not even
     // a beep. Anything that came due waits silently in the normal queue.
+    // Read this tab On: a PP that just fell due goes on top of the page on screen.
+    { const newPP = newlyFiredReminders.filter(r => inFolder(r, 'PP')); if (newPP.length) readPagePutPPOnTop(newPP); }
     if (newlyFired && !silent && !folderRun) {
       beep();
       newlyFiredReminders.forEach(notifyOS);
@@ -3800,7 +3855,7 @@
     const total = groupEligibleIds().length;
     const pages = Math.max(1, Math.ceil(total / GROUP_SIZE));
     groupPages[f] = (((groupPages[f] || 0) + dir) % pages + pages) % pages; // wraps round
-    groupIds = null; groupUndo = null; groupEditId = null;
+    groupIds = null; groupUndo = null; groupEditId = null; groupPPOnTop.clear();
     render();
   }
   function setPopupStyle(style) {
@@ -3837,7 +3892,12 @@
     if (groupIds) {
       const byIdG = new Map(reminders.map(x => [x.id, x]));
       const pool = groupPool();
-      groupIds = groupIds.filter(id => pool.includes(id) && byIdG.has(id) && groupFilterMatches(byIdG.get(id)));
+      groupIds = groupIds.filter(id => {
+        const r = byIdG.get(id);
+        if (!r) return false;
+        if (groupPPOnTop.has(id)) return alarmQueue.includes(id) && inFolder(r, 'PP'); // stays until snoozed
+        return pool.includes(id) && groupFilterMatches(r);
+      });
       if (!groupIds.length) groupIds = null;
     }
     if (!groupIds) {
