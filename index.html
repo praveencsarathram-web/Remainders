@@ -1502,13 +1502,46 @@
   // 3. If the reminder being read is snoozed / checked / deleted, stop that
   // line straight away and go on to the next one.
   let readSkipFlag = false;
+  /* ---- Read this tab ----
+     On: Read aloud reads only the Group popup tab last picked (All / 1 /
+     ⭐ / 🔊), in the group's order (priority, then oldest due), going round.
+     Each tab keeps its own bookmark. No ⭐ every-5th turns. Due PP / P
+     still take over. Chips and "Only 🔊 marked" are ignored. This device. */
+  const READ_TAB_KEY = 'reminders_read_tab_v1';
+  const READ_TAB_DONE_KEY = 'reminders_read_tab_done_v1';
+  let readTabMode = readLoad(READ_TAB_KEY, false) === true;
+  let readTabDone = (() => { const o = readLoad(READ_TAB_DONE_KEY, {}) || {}; const out = {};
+    ['all', 'one', 'star', 'voice'].forEach(f => { out[f] = new Set(Array.isArray(o[f]) ? o[f] : []); }); return out; })();
+  const readTabLap = { all: 1, one: 1, star: 1, voice: 1 };
+  let readCurrentTab = null;
+  function readTabNow() { const f = settings.groupFilter || 'all'; return readTabDone[f] ? f : 'all'; }
+  function readTabLabel(f) { return GROUP_FILTER_LABELS[f] || f; }
+  function saveReadTabDone() {
+    const live = new Set(reminders.map(readKeyOf)); const o = {};
+    Object.keys(readTabDone).forEach(f => { readTabDone[f] = new Set([...readTabDone[f]].filter(k => live.has(k))); o[f] = [...readTabDone[f]]; });
+    readSaveKey(READ_TAB_DONE_KEY, o);
+  }
+  // Same reminders, same order as the tab's list in the Group popup.
+  function readTabQueue(f) {
+    f = f || readTabNow();
+    const keep = settings.groupFilter; settings.groupFilter = f;
+    const byId = new Map(reminders.map(x => [x.id, x]));
+    const list = groupPoolFor(f).map(id => byId.get(id))
+      .filter(r => r && !r.trashed && !r.done && r.when && isDue(r) && groupFilterMatches(r));
+    settings.groupFilter = keep;
+    return list.sort((a, b) => (queueRank(a) - queueRank(b)) || (parseTime(a.when) - parseTime(b.when)));
+  }
+  function setReadTabMode(on) { readTabMode = !!on; readSaveKey(READ_TAB_KEY, readTabMode); render(); }
+  function readTabStartOver() { const f = readTabNow(); readTabDone[f] = new Set(); readTabLap[f] = 1; saveReadTabDone(); readMsg = ''; }
   function readCheckCurrent() {
     if (!readRunning || !readCurrentId || readSkipFlag) return;
     const level = readLevel();
-    const stillRight = readCurrentLevel === 'n'
-      ? (level === 'n' && readQueue().some(r => r.id === readCurrentId))
+    const stillRight = readCurrentLevel === 't'
+      ? (level === 'n' && readTabMode && readTabNow() === readCurrentTab && readTabQueue().some(r => r.id === readCurrentId))
+      : readCurrentLevel === 'n'
+      ? (level === 'n' && !readTabMode && readQueue().some(r => r.id === readCurrentId))
       : readCurrentLevel === 's'
-      ? (level === 'n' && readStarPool().some(r => r.id === readCurrentId))
+      ? (level === 'n' && !readTabMode && readStarPool().some(r => r.id === readCurrentId))
       : (level === readCurrentLevel && readPriorityPool(level).some(r => r.id === readCurrentId));
     if (!stillRight) {
       readSkipFlag = true;
@@ -1524,7 +1557,7 @@
     }
     if (readEngine === 'google' && !ttsKey) { readMsg = 'Add your Google key below (or switch to Device voice).'; render(); return; }
     if (!readUsingGoogle() && !readSupported) { readMsg = 'This browser can\'t read aloud.'; render(); return; }
-    if (!readPicks.length) { readMsg = 'Pick at least one: 1P, 1, 2P, 2, 3, 4, 5, PP or P.'; render(); return; }
+    if (!readTabMode && !readPicks.length) { readMsg = 'Pick at least one: 1P, 1, 2P, 2, 3, 4, 5, PP or P.'; render(); return; }
     readRunning = true; readStopFlag = false; readMsg = '';
     try { if (readSupported && (window.speechSynthesis.speaking || window.speechSynthesis.pending)) window.speechSynthesis.cancel(); } catch (e) {}
     readNextFlag = false;
@@ -1548,6 +1581,27 @@
         if (pres.fatal) { readMsg = pres.fatal; break; }
         if (!pres.ok || !pres.started) { if (++quickFails >= 2) { readMsg = 'Your device didn\'t play the sound. Check the volume, then tap \u25b6 Read again.'; break; } continue; }
         quickFails = 0; noteRead(r);
+        continue;
+      }
+      if (readTabMode) {
+        // Read this tab: only the Group popup tab, in its order, round and round.
+        const f = readTabNow();
+        const tq = readTabQueue(f);
+        if (!tq.length) { readMsg = `Nothing due in the ${readTabLabel(f)} tab.`; break; }
+        const dset = readTabDone[f];
+        const tnext = tq.find(r => !dset.has(readKeyOf(r)));
+        if (!tnext) { readTabDone[f] = new Set(); readTabLap[f]++; saveReadTabDone(); readMsg = 'All read. Starting again from 1\u2026'; readUpdateUI(); continue; }
+        const ti = tq.indexOf(tnext) + 1;
+        readCurrentLevel = 't'; readCurrentTab = f; readCurrentId = tnext.id; readMsg = '';
+        readUpdateUI(); scrollToReading(); readMediaSession(tnext, ti, tq.length);
+        if (readUsingGoogle()) tq.filter(r => r !== tnext && !dset.has(readKeyOf(r))).slice(0, 2).forEach(r => ttsGet(readLine(r)).catch(() => {}));
+        const tres = await readSayRepeat(readLine(tnext));
+        if (readStopFlag) break;
+        if (readSkipFlag) { readSkipFlag = false; quickFails = 0; continue; }
+        if (readNextFlag) { readNextFlag = false; quickFails = 0; readTabDone[f].add(readKeyOf(tnext)); saveReadTabDone(); noteRead(tnext); continue; }
+        if (tres.fatal) { readMsg = tres.fatal; break; }
+        if (!tres.ok || !tres.started) { if (++quickFails >= 2) { readMsg = 'Your device didn\'t play the sound. Check the volume, then tap \u25b6 Read again.'; break; } continue; }
+        quickFails = 0; readTabDone[f].add(readKeyOf(tnext)); saveReadTabDone(); noteRead(tnext);
         continue;
       }
       readCurrentLevel = 'n';
@@ -1686,7 +1740,20 @@
   function setReadSpeed(v) { readSpeed = v; readSaveKey(READ_SPEED_KEY, v); render(); }
   function readStatusText() {
     if (readRunning && readCurrentId && !readStopFlag && readCurrentLevel === 's') return readStarStatus() + readRepSuffix();
+    if (readRunning && readCurrentId && !readStopFlag && readCurrentLevel === 't') {
+      const f = readCurrentTab, tq = readTabQueue(f), i = tq.findIndex(r => r.id === readCurrentId);
+      return `${readTabLabel(f)} tab \u00b7 Reading ${i + 1} of ${tq.length}` + (readTabLap[f] > 1 ? ` \u00b7 round ${readTabLap[f]}` : '') + readRepSuffix();
+    }
     if (readRunning && readCurrentId && !readStopFlag && readCurrentLevel !== 'n') return readPrioStatus(readCurrentLevel) + readRepSuffix();
+    if (readTabMode) {
+      if ((readRunning && !readStopFlag) || readMsg) return readMsg;
+      const f = readTabNow(), tq = readTabQueue(f), lbl = readTabLabel(f);
+      if (!tq.length) return `Read this tab: nothing due in the ${lbl} tab right now.`;
+      const dn = tq.filter(r => readTabDone[f].has(readKeyOf(r))).length;
+      if (!dn) return `${lbl} tab \u00b7 ${tq.length} due \u00b7 Read starts at 1.`;
+      const np = tq.findIndex(r => !readTabDone[f].has(readKeyOf(r))) + 1;
+      return `${lbl} tab \u00b7 Paused \u00b7 ${dn} of ${tq.length} read \u00b7 Read carries on at ${np}.`;
+    }
     if (readRunning && readCurrentId && !readStopFlag) {
       const q = readQueue(); const i = q.findIndex(r => r.id === readCurrentId);
       if (i >= 0) return `Reading ${i + 1} of ${q.length}` + (readLap > 1 ? ` \u00b7 round ${readLap}` : '') + readRepSuffix();
@@ -1702,9 +1769,13 @@
   }
   // Small Read / Stop toggle shown inside the regular and group popups.
   function readIsOn() { return readRunning && !readStopFlag; }
-  function popupReadHtml() {
+  function readTabSwitchHtml() {
+    return `<span style="display:inline-flex; align-items:center; gap:6px;"><span style="font-size:12px; color:var(--select); font-weight:700;">Read this tab</span>
+      <button type="button" class="read-speed ${readTabMode ? 'on' : ''}" data-read-tab="1">On</button><button type="button" class="read-speed ${!readTabMode ? 'on' : ''}" data-read-tab="0">Off</button></span>`;
+  }
+  function popupReadHtml(inGroup) {
     const on = readIsOn();
-    return `<div style="display:flex; justify-content:center; margin-top:8px;"><button type="button" class="popup-read-tg ${on ? 'on' : ''}" id="popup-read-toggle" title="${on ? 'Stop reading aloud' : 'Start Read aloud'}">${on ? '&#9632; Stop' : '&#9654; Read'}</button></div>
+    return `<div style="display:flex; justify-content:center; align-items:center; gap:8px; flex-wrap:wrap; margin-top:8px;">${inGroup ? readTabSwitchHtml() : ''}<button type="button" class="popup-read-tg ${on ? 'on' : ''}" id="popup-read-toggle" title="${on ? 'Stop reading aloud' : 'Start Read aloud'}">${on ? '&#9632; Stop' : '&#9654; Read'}</button>${inGroup && readTabMode ? `<button type="button" class="read-speed" data-read-tab-reset="1" title="Start this tab again from 1">&#8634; Start over</button>` : ''}</div>
       <p class="popup-read-status">${escapeHtml(readStatusText())}</p>`;
   }
   function renderReadPanel() {
@@ -1728,6 +1799,11 @@
       <div style="display:flex; gap:6px; margin-bottom:12px;">
         <button class="read-speed ${readAuto ? 'on' : ''}" data-read-auto="1">On</button>
         <button class="read-speed ${!readAuto ? 'on' : ''}" data-read-auto="0">Off</button>
+      </div>
+      <p class="read-lab">Read only the Group popup tab${readTabMode ? ` &middot; now: <b>${readTabLabel(readTabNow())}</b> (chips and &#11088; every ${READ_STAR_EVERY}th are not used)` : ''}</p>
+      <div style="display:flex; gap:6px; margin-bottom:12px;">
+        <button class="read-speed ${readTabMode ? 'on' : ''}" data-read-tab="1">On</button>
+        <button class="read-speed ${!readTabMode ? 'on' : ''}" data-read-tab="0">Off</button>
       </div>
       <p class="read-lab">Speed</p>
       <div style="display:flex; gap:5px; margin-bottom:12px;">
@@ -4130,7 +4206,7 @@
           <div class="alarm-card">
             ${nowBarHtml(false)}
             ${badge}
-          ${popupReadHtml()}
+          ${popupReadHtml(true)}
             ${!matchingQueued && gfNow !== 'all' ? `
             <p class="alarm-title" style="font-size:18px; font-weight:700; margin-top:14px;">${gfNow === 'voice' ? 'No &#128266; marked reminders are due' : gfNow === 'star' ? 'No &#11088; star reminders are due' : `Nothing in ${GROUP_FILTER_LABELS[gfNow]} right now`}</p>
             <p class="alarm-time">${alarmQueue.length} other reminder${alarmQueue.length === 1 ? '' : 's'} due.</p>
@@ -4163,7 +4239,7 @@
             <span style="font-size:14px; font-weight:700;">Group &middot; ${ids.length}</span>
           </div>
           ${badge}
-          ${popupReadHtml()}
+          ${popupReadHtml(true)}
           ${pageNav}
           <div style="margin:10px 0 12px;">${rows}</div>
           <p class="snooze-label">Snooze all ${ids.length} for</p>
@@ -5687,7 +5763,9 @@
   delegate('#tts-test-btn', () => testTtsVoice());
   delegate('#read-stop-btn', () => readManualStop());
   delegate('[data-read-auto]', el => setReadAuto(el.dataset.readAuto === '1'));
-  delegate('#read-reset-btn', () => readStartOver());
+  delegate('#read-reset-btn', () => { if (readTabMode) readTabStartOver(); readStartOver(); });
+  delegate('[data-read-tab]', el => setReadTabMode(el.dataset.readTab === '1'));
+  delegate('[data-read-tab-reset]', () => { readTabStartOver(); readStartOver(); });
   delegate('[data-now-set]', el => setNow(el.dataset.nowSet));
   delegate('[data-now-jump]', el => jumpToNow(el.dataset.nowJump));
   delegate('#show-more-btn', () => { listLimit += LIST_PAGE; render(); });
