@@ -1553,7 +1553,7 @@
     return alarmQueue.length > 0;
   }
   function readPageRows() {
-    const ids = groupLivePage();
+    const ids = groupLivePage(true); // reading includes PP / P not shown yet
     const byId = new Map(reminders.map(x => [x.id, x]));
     return ids.map(id => byId.get(id)).filter(r => r && !r.trashed && !r.done && r.when && isDue(r));
   }
@@ -3770,7 +3770,12 @@
     // During a folder popup run nothing from outside interrupts — not even
     // a beep. Anything that came due waits silently in the normal queue.
     // Read this tab On: a PP that just fell due goes on top of the page on screen.
-    { const np = newlyFiredReminders.filter(r => inFolder(r, 'PP') || inFolder(r, 'P')); if (np.length) { groupIds = null; readPageNewlyDue(np); } }
+    { const np = newlyFiredReminders.filter(r => inFolder(r, 'PP') || inFolder(r, 'P'));
+      if (np.length) {
+        if (groupDueSeen && !silent) np.forEach(r => groupHiddenNew.add(r.id)); // shown after the 🔔 bar is tapped
+        readPageNewlyDue(np);
+      }
+      groupDueSeen = true; }
     if (newlyFired && !silent && !folderRun) {
       beep();
       newlyFiredReminders.forEach(notifyOS);
@@ -3905,9 +3910,18 @@
   // no longer allowed); builds the next 10 only when it's empty.
   // The page is worked out from the tab's order (PP oldest first, then P
   // oldest first, then the tab's own order).
-  function groupLivePage() {
+  // PP / P that fell due but aren't shown until you tap the 🔔 bar.
+  // Read aloud reads them straight away; only the display waits.
+  const groupHiddenNew = new Set();
+  let groupDueSeen = false;
+  function groupHiddenLive() {
+    [...groupHiddenNew].forEach(id => { if (!alarmQueue.includes(id)) groupHiddenNew.delete(id); });
+    return [...groupHiddenNew];
+  }
+  function groupLivePage(includeHidden) {
     const byId = new Map(reminders.map(x => [x.id, x]));
-    const elig = groupEligibleIds();
+    let elig = groupEligibleIds();
+    if (!includeHidden) { groupHiddenLive(); elig = elig.filter(id => !groupHiddenNew.has(id)); }
     elig.sort((a, b) => {
       const ra = byId.get(a), rb = byId.get(b);
       if (!ra || !rb) return 0;
@@ -3942,10 +3956,9 @@
     const holding = !groupForceFresh && groupFrozen && groupFrozen.key === key && (Date.now() - groupTouchAt) < GROUP_STILL_MS;
     if (holding) {
       const ok = new Set(groupEligibleIds());
-      const ids = groupFrozen.ids.filter(id => ok.has(id)); // only rows you snoozed / removed go
+      const ids = groupFrozen.ids.filter(id => ok.has(id) && !groupHiddenNew.has(id)); // only rows you snoozed / removed go
       if (ids.length) {
-        const byId = new Map(reminders.map(x => [x.id, x]));
-        groupPendingNew = live.filter(id => !groupFrozen.ids.includes(id) && byId.has(id) && (inFolder(byId.get(id), 'PP') || inFolder(byId.get(id), 'P')));
+        groupPendingNew = groupHiddenLive();
         groupFrozen.ids = ids;
         groupIds = ids;
         return groupIds;
@@ -3953,7 +3966,7 @@
     }
     groupForceFresh = false;
     groupFrozen = { key, ids: live.slice() };
-    groupPendingNew = [];
+    groupPendingNew = groupHiddenLive();
     groupIds = live.length ? live : null;
     return groupIds;
   }
@@ -5939,7 +5952,7 @@
   delegate('#confirm-group-unmark-btn', () => { const id = pendingGroupUnmark; pendingGroupUnmark = null; if (id) removeFromGroup(id, true); else render(); });
   delegate('#cancel-group-unmark-btn', () => { pendingGroupUnmark = null; render(); });
   delegate('#group-undo-btn', undoGroupAction);
-  delegate('#group-show-new', () => { groupForceFresh = true; groupPendingNew = []; render(); });
+  delegate('#group-show-new', () => { groupHiddenNew.clear(); groupForceFresh = true; groupPendingNew = []; render(); });
   delegate('#exit-folder-run-btn', () => endFolderRun(false));
   delegate('#folder-run-done-close', () => { folderRunDone = null; render(); });
   delegate('#folder-run-resume-btn', () => { const name = folderRunPausedAsk; folderRunPausedAsk = null; alertsPaused = false; folderRunNote = ''; startFolderRun(name); });
