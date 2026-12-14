@@ -1030,6 +1030,8 @@
              nowId: nw.nowId, nowUpdated: nw.nowUpdated };
   }
   function groupFilterMatches(r) {
+    // Due PP and P are on top of every tab (All, 1, ⭐, 🔊).
+    if (inFolder(r, 'PP') || inFolder(r, 'P')) return true;
     const f = settings.groupFilter || 'all';
     if (f === 'x') return !!r.groupFirst;
     if (f === 'voice') return !!r.readMark;
@@ -1051,10 +1053,13 @@
     render();
   }
   function setGroupFilter(f) {
-    if (groupRA) { groupRA = false; try { localStorage.setItem(GROUP_RA_KEY, '0'); } catch (e) {} if (f === settings.groupFilter) { render(); return; } }
-    if (!GROUP_FILTERS.includes(f) || f === settings.groupFilter) return;
+    // Switching tab always opens the tab at page 1-10.
+    if (GROUP_FILTERS.includes(f)) groupPages[f] = 0;
+    readPageLast = null; readPageJump = null; readPageResume = null; readPageRound = 1;
+    if (groupRA) { groupRA = false; try { localStorage.setItem(GROUP_RA_KEY, '0'); } catch (e) {} if (f === settings.groupFilter) { groupIds = null; render(); return; } }
+    if (!GROUP_FILTERS.includes(f) || f === settings.groupFilter) { groupIds = null; render(); return; }
     settings = Object.assign(cleanSettings(settings), { groupFilter: f, groupFilterUpdated: Date.now() });
-    groupIds = null; groupUndo = null; groupPPOnTop.clear(); // rebuild the group straight away
+    groupIds = null; groupUndo = null; // rebuild the group straight away
     save();
     render();
   }
@@ -1562,22 +1567,19 @@
     const start = (groupPages[f] || 0) * GROUP_SIZE + 1;
     return `${readTabLabel(f)} tab \u00b7 page ${start}\u2013${start + Math.max(0, n - 1)}`;
   }
-  // Called when PP reminders fall due: put them on top of the page on screen.
-  function readPagePutPPOnTop(list) {
-    if (!readPageMode() || !groupIds || !list.length) return;
-    list.slice().reverse().forEach(r => {
-      groupIds = [r.id].concat(groupIds.filter(id => id !== r.id));
-      groupPPOnTop.add(r.id);
-    });
-    while (groupIds.length > GROUP_SIZE) groupIds.pop(); // bottom row moves on
-    readPageJump = list[0].id;
-    if (readRunning && readCurrentLevel === 'g' && readCurrentId !== readPageJump) {
+  // A PP / P just fell due: if it landed on the page being read, read it now.
+  function readPageNewlyDue(list) {
+    if (!readPageMode() || !list.length) return;
+    const rows = readPageRows();
+    const hit = rows.find(r => list.some(x => x.id === r.id));
+    if (!hit) return;
+    readPageJump = hit.id;
+    if (readRunning && readCurrentLevel === 'g' && readCurrentId !== hit.id) {
       readSkipFlag = true;
       try { window.speechSynthesis.cancel(); } catch (e) {}
       if (readAudioStopCurrent) readAudioStopCurrent();
     }
   }
-  const groupPPOnTop = new Set(); // PP put on this page, whatever the tab
   function readTabStartOver() { readPageLast = null; readPageJump = null; readPageResume = null; readPageRound = 1; readMsg = ''; }
   function readCheckCurrent() {
     if (!readRunning || !readCurrentId || readSkipFlag) return;
@@ -3768,7 +3770,7 @@
     // During a folder popup run nothing from outside interrupts — not even
     // a beep. Anything that came due waits silently in the normal queue.
     // Read this tab On: a PP that just fell due goes on top of the page on screen.
-    { const newPP = newlyFiredReminders.filter(r => inFolder(r, 'PP')); if (newPP.length) readPagePutPPOnTop(newPP); }
+    { const np = newlyFiredReminders.filter(r => inFolder(r, 'PP') || inFolder(r, 'P')); if (np.length) { groupIds = null; readPageNewlyDue(np); } }
     if (newlyFired && !silent && !folderRun) {
       beep();
       newlyFiredReminders.forEach(notifyOS);
@@ -3855,7 +3857,7 @@
     const total = groupEligibleIds().length;
     const pages = Math.max(1, Math.ceil(total / GROUP_SIZE));
     groupPages[f] = (((groupPages[f] || 0) + dir) % pages + pages) % pages; // wraps round
-    groupIds = null; groupUndo = null; groupEditId = null; groupPPOnTop.clear();
+    groupIds = null; groupUndo = null; groupEditId = null;
     render();
   }
   function setPopupStyle(style) {
@@ -3865,7 +3867,20 @@
     alarmEditing = false; alarmEditFolders = null;
     render();
   }
+  function groupDuePPandP() {
+    const byId = new Map(reminders.map(x => [x.id, x]));
+    return alarmQueue.filter(id => { const r = byId.get(id); return r && !r.trashed && !r.done && (inFolder(r, 'PP') || inFolder(r, 'P')); });
+  }
   function groupPoolFor(f) {
+    if (f === 'star' || f === 'voice') {
+      const own = groupOwnPoolFor(f), extra = groupDuePPandP().filter(id => !own.includes(id));
+      const byId = new Map(reminders.map(x => [x.id, x]));
+      return own.concat(extra).sort((a, b) => { const ra = byId.get(a), rb = byId.get(b);
+        return (queueRank(ra) - queueRank(rb)) || (parseTime(ra.when) - parseTime(rb.when)); });
+    }
+    return groupOwnPoolFor(f);
+  }
+  function groupOwnPoolFor(f) {
     if (f === 'star') {
       // Due ⭐ reminders of any priority; follows the Popups setting like Read aloud.
       return reminders.filter(r => r.starMark && !r.trashed && !r.done && r.when && isDue(r) && readModeAllows(r))
@@ -3888,36 +3903,23 @@
   }
   // Keeps the current group as-is (minus anything snoozed, deleted or
   // no longer allowed); builds the next 10 only when it's empty.
+  // The page on screen is always worked out fresh from the tab's order
+  // (PP oldest first, then P oldest first, then the tab's own order), so a
+  // PP / P that falls due shows up in its place straight away.
   function ensureGroup() {
-    if (groupIds) {
-      const byIdG = new Map(reminders.map(x => [x.id, x]));
-      const pool = groupPool();
-      groupIds = groupIds.filter(id => {
-        const r = byIdG.get(id);
-        if (!r) return false;
-        if (groupPPOnTop.has(id)) return alarmQueue.includes(id) && inFolder(r, 'PP'); // stays until snoozed
-        return pool.includes(id) && groupFilterMatches(r);
-      });
-      if (!groupIds.length) groupIds = null;
-    }
-    if (!groupIds) {
-      // Groups use the normal order (priority, then oldest due first) —
-      // the ✕ mark only moves a reminder up in the regular popup.
-      const byId = new Map(reminders.map(x => [x.id, x]));
-      const elig = groupEligibleIds();
-      elig.sort((a, b) => {
-        const ra = byId.get(a), rb = byId.get(b);
-        if (!ra || !rb) return 0;
-        return (queueRank(ra) - queueRank(rb)) || (parseTime(ra.when) - parseTime(rb.when));
-      });
-      // Next / Back: start from this tab's page (stays inside the list).
-      const f = settings.groupFilter || 'all';
-      const lastPage = Math.max(0, Math.ceil(elig.length / GROUP_SIZE) - 1);
-      if ((groupPages[f] || 0) > lastPage) groupPages[f] = lastPage;
-      const start = (groupPages[f] || 0) * GROUP_SIZE;
-      const next = elig.slice(start, start + GROUP_SIZE);
-      groupIds = next.length ? next : null;
-    }
+    const byId = new Map(reminders.map(x => [x.id, x]));
+    const elig = groupEligibleIds();
+    elig.sort((a, b) => {
+      const ra = byId.get(a), rb = byId.get(b);
+      if (!ra || !rb) return 0;
+      return (queueRank(ra) - queueRank(rb)) || (parseTime(ra.when) - parseTime(rb.when));
+    });
+    const f = settings.groupFilter || 'all';
+    const lastPage = Math.max(0, Math.ceil(elig.length / GROUP_SIZE) - 1);
+    if ((groupPages[f] || 0) > lastPage) groupPages[f] = lastPage;
+    const start = (groupPages[f] || 0) * GROUP_SIZE;
+    const next = elig.slice(start, start + GROUP_SIZE);
+    groupIds = next.length ? next : null;
     return groupIds;
   }
   // "Switch to regular popup": this group's reminders plus the ones
