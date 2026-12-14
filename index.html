@@ -1553,7 +1553,7 @@
     return alarmQueue.length > 0;
   }
   function readPageRows() {
-    const ids = ensureGroup() || [];
+    const ids = groupLivePage();
     const byId = new Map(reminders.map(x => [x.id, x]));
     return ids.map(id => byId.get(id)).filter(r => r && !r.trashed && !r.done && r.when && isDue(r));
   }
@@ -3903,10 +3903,9 @@
   }
   // Keeps the current group as-is (minus anything snoozed, deleted or
   // no longer allowed); builds the next 10 only when it's empty.
-  // The page on screen is always worked out fresh from the tab's order
-  // (PP oldest first, then P oldest first, then the tab's own order), so a
-  // PP / P that falls due shows up in its place straight away.
-  function ensureGroup() {
+  // The page is worked out from the tab's order (PP oldest first, then P
+  // oldest first, then the tab's own order).
+  function groupLivePage() {
     const byId = new Map(reminders.map(x => [x.id, x]));
     const elig = groupEligibleIds();
     elig.sort((a, b) => {
@@ -3918,9 +3917,53 @@
     const lastPage = Math.max(0, Math.ceil(elig.length / GROUP_SIZE) - 1);
     if ((groupPages[f] || 0) > lastPage) groupPages[f] = lastPage;
     const start = (groupPages[f] || 0) * GROUP_SIZE;
-    const next = elig.slice(start, start + GROUP_SIZE);
-    groupIds = next.length ? next : null;
+    return elig.slice(start, start + GROUP_SIZE);
+  }
+  /* Hold the page still while you're using it: after any tap, scroll or
+     key in the popup, the rows don't move for 5 seconds. A PP / P that
+     falls due meanwhile shows a bar ("tap to show"); the page updates when
+     you tap it or after 5 seconds without touching. Read aloud still reads
+     the new one straight away. */
+  const GROUP_STILL_MS = 5000;
+  let groupTouchAt = 0, groupStillTimer = null, groupFrozen = null, groupForceFresh = false, groupPendingNew = [];
+  function markGroupTouch() {
+    groupTouchAt = Date.now();
+    clearTimeout(groupStillTimer);
+    groupStillTimer = setTimeout(() => { lastRootHtml = null; render(); }, GROUP_STILL_MS + 100);
+  }
+  ['pointerdown', 'touchstart', 'wheel', 'keydown', 'scroll'].forEach(ev => document.addEventListener(ev, e => {
+    const t = e.target;
+    if (t && t.closest && t.closest('.alarm-overlay')) markGroupTouch();
+  }, { capture: true, passive: true }));
+  function ensureGroup() {
+    const live = groupLivePage();
+    const f = settings.groupFilter || 'all';
+    const key = f + '|' + (groupPages[f] || 0);
+    const holding = !groupForceFresh && groupFrozen && groupFrozen.key === key && (Date.now() - groupTouchAt) < GROUP_STILL_MS;
+    if (holding) {
+      const ok = new Set(groupEligibleIds());
+      const ids = groupFrozen.ids.filter(id => ok.has(id)); // only rows you snoozed / removed go
+      if (ids.length) {
+        const byId = new Map(reminders.map(x => [x.id, x]));
+        groupPendingNew = live.filter(id => !groupFrozen.ids.includes(id) && byId.has(id) && (inFolder(byId.get(id), 'PP') || inFolder(byId.get(id), 'P')));
+        groupFrozen.ids = ids;
+        groupIds = ids;
+        return groupIds;
+      }
+    }
+    groupForceFresh = false;
+    groupFrozen = { key, ids: live.slice() };
+    groupPendingNew = [];
+    groupIds = live.length ? live : null;
     return groupIds;
+  }
+  function groupNewBarHtml() {
+    if (!groupPendingNew.length) return '';
+    const byId = new Map(reminders.map(x => [x.id, x]));
+    const pp = groupPendingNew.filter(id => byId.has(id) && inFolder(byId.get(id), 'PP')).length;
+    const p = groupPendingNew.length - pp;
+    const what = [pp ? `${pp} new PP` : '', p ? `${p} new P` : ''].filter(Boolean).join(' + ');
+    return `<button type="button" id="group-show-new" class="now-bar jump" style="width:100%; margin:8px 0 0; background:#FAEEDA; color:#633806; border-color:#BA7517; font-weight:700; justify-content:center;">&#128276; ${what} due &middot; tap to show</button>`;
   }
   // "Switch to regular popup": this group's reminders plus the ones
   // removed from a group (still on their 5-minute break), in the normal
@@ -4303,6 +4346,7 @@
           ${badge}
           ${popupReadHtml(true)}
           ${pageNav}
+          ${groupNewBarHtml()}
           <div style="margin:10px 0 12px;">${rows}</div>
           <p class="snooze-label">Snooze all ${ids.length} for</p>
           <div class="snooze-grid" style="grid-template-columns:repeat(7, 1fr);">
@@ -4493,7 +4537,7 @@
     if (folderRun) return 'f:' + folderRun.folder + ':' + (folderRun.ids[0] || '');
     if (popupStyle === 'group' && !groupRegular && groupEditId) return 'ge:' + groupEditId;
     if (popupStyle === 'group' && !groupRegular && groupRA) return 'ra';
-    if (popupStyle === 'group' && !groupRegular) return 'g:' + (groupIds || []).join(',');
+    if (popupStyle === 'group' && !groupRegular) { const f = settings.groupFilter || 'all'; return 'g:' + f + ':' + (groupPages[f] || 0); }
     return 'r:' + (lockedAlarmId || '');
   }
   function render() {
@@ -5895,6 +5939,7 @@
   delegate('#confirm-group-unmark-btn', () => { const id = pendingGroupUnmark; pendingGroupUnmark = null; if (id) removeFromGroup(id, true); else render(); });
   delegate('#cancel-group-unmark-btn', () => { pendingGroupUnmark = null; render(); });
   delegate('#group-undo-btn', undoGroupAction);
+  delegate('#group-show-new', () => { groupForceFresh = true; groupPendingNew = []; render(); });
   delegate('#exit-folder-run-btn', () => endFolderRun(false));
   delegate('#folder-run-done-close', () => { folderRunDone = null; render(); });
   delegate('#folder-run-resume-btn', () => { const name = folderRunPausedAsk; folderRunPausedAsk = null; alertsPaused = false; folderRunNote = ''; startFolderRun(name); });
