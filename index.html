@@ -1208,6 +1208,50 @@
     save();
     render();
   }
+  /* ---- Unmark all 🔊 / ⭐ ----
+     Removes the read or the star mark from every reminder (due and not
+     yet due). Asks "Are you sure?" first; Undo for 10 seconds after. Only
+     the mark changes: tags, priority, folders and times stay. */
+  let unmarkAsk = null;   // 'r' or 's' waiting on "Are you sure?"
+  let unmarkUndo = null;  // { k, ids }
+  let unmarkUndoTimer = null;
+  function unmarkField(k) { return k === 's' ? 'starMark' : 'readMark'; }
+  function unmarkCount(k) { const f = unmarkField(k); return reminders.filter(r => !r.trashed && r[f]).length; }
+  function unmarkAll(k) {
+    const f = unmarkField(k), now = Date.now(), ids = [];
+    reminders.forEach(r => { if (!r.trashed && r[f]) { r[f] = false; r.updated = now; r.version = (r.version || 1) + 1; ids.push(r.id); } });
+    unmarkAsk = null;
+    unmarkUndo = ids.length ? { k, ids } : null;
+    clearTimeout(unmarkUndoTimer);
+    unmarkUndoTimer = setTimeout(() => { unmarkUndo = null; render(); }, 10000);
+    save(); render();
+  }
+  function unmarkUndoNow() {
+    if (!unmarkUndo) return;
+    const f = unmarkField(unmarkUndo.k), now = Date.now(), set = new Set(unmarkUndo.ids);
+    reminders.forEach(r => { if (set.has(r.id)) { r[f] = true; r.updated = now; r.version = (r.version || 1) + 1; } });
+    unmarkUndo = null; clearTimeout(unmarkUndoTimer);
+    save(); render();
+  }
+  function unmarkRowHtml(center) {
+    const nr = unmarkCount('r'), ns = unmarkCount('s');
+    const btn = (k, n, label, st) => `<button type="button" data-unmark-ask="${k}" style="${st} border-radius:14px; padding:5px 12px; font-size:12px; font-weight:700; cursor:pointer; font-family:inherit; ${n ? '' : 'opacity:.5;'}">${label} (${n})</button>`;
+    let extra = '';
+    if (unmarkAsk) {
+      const n = unmarkCount(unmarkAsk), icon = unmarkAsk === 's' ? '&#11088;' : '&#128266;';
+      extra = `<div style="margin-top:10px; border:1.5px solid #E24B4A; background:#FCEBEB; color:#791F1F; border-radius:10px; padding:10px; text-align:center; font-size:13px;">
+        <b>Are you sure?</b><br>Remove ${icon} from all ${n} reminder${n === 1 ? '' : 's'} (due and not yet due)?<br>
+        <button type="button" data-unmark-yes="1" style="border:none; border-radius:8px; padding:6px 14px; font-size:12.5px; font-weight:700; margin:8px 4px 0; background:#E24B4A; color:#fff; cursor:pointer; font-family:inherit;">Yes, unmark</button>
+        <button type="button" data-unmark-cancel="1" style="border:1px solid var(--line); border-radius:8px; padding:6px 14px; font-size:12.5px; font-weight:700; margin:8px 4px 0; background:#fff; color:#000; cursor:pointer; font-family:inherit;">Cancel</button></div>`;
+    } else if (unmarkUndo) {
+      extra = `<div style="margin-top:8px; text-align:center; font-size:12px; color:#085041;">${unmarkUndo.k === 's' ? '&#11088; Star' : '&#128266; Read'} removed from ${unmarkUndo.ids.length} reminder${unmarkUndo.ids.length === 1 ? '' : 's'} &middot; <button type="button" data-unmark-undo="1" class="read-speed" style="border-color:var(--select); color:var(--select);">Undo</button></div>`;
+    }
+    return `<div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-top:8px; ${center ? 'justify-content:center;' : ''}">
+        <span style="font-size:12px; color:var(--select); font-weight:700;">Unmark all</span>
+        ${btn('r', nr, '&#128266; Read', 'border:1.5px solid var(--ember); background:#e7f7f4; color:#085041;')}
+        ${btn('s', ns, '&#11088; Star', 'border:1.5px solid #EF9F27; background:#FAEEDA; color:#633806;')}
+      </div>${extra}`;
+  }
   function starMarkBtnHtml(r, wide, inGroup) {
     const on = !!r.starMark;
     // Group popup: star on also turns on the read mark.
@@ -1831,7 +1875,7 @@
   }
   function popupReadHtml(inGroup) {
     const on = readIsOn();
-    return `<div style="display:flex; justify-content:center; align-items:center; gap:8px; flex-wrap:wrap; margin-top:8px;">${inGroup ? readTabSwitchHtml() : ''}<button type="button" class="popup-read-tg ${on ? 'on' : ''}" id="popup-read-toggle" title="${on ? 'Stop reading aloud' : 'Start Read aloud'}">${on ? '&#9632; Stop' : '&#9654; Read'}</button>${inGroup && readTabMode ? `<button type="button" class="read-speed" data-read-tab-reset="1" title="Start this tab again from 1">&#8634; Start over</button>` : ''}</div>
+    return `<div style="display:flex; justify-content:center; align-items:center; gap:8px; flex-wrap:wrap; margin-top:8px;">${inGroup ? readTabSwitchHtml() : ''}<button type="button" class="popup-read-tg ${on ? 'on' : ''}" id="popup-read-toggle" title="${on ? 'Stop reading aloud' : 'Start Read aloud'}">${on ? '&#9632; Stop' : '&#9654; Read'}</button>${inGroup && readTabMode ? `<button type="button" class="read-speed" data-read-tab-reset="1" title="Start this tab again from 1">&#8634; Start over</button>` : ''}</div>${inGroup ? unmarkRowHtml(true) : ''}
       <p class="popup-read-status">${escapeHtml(readStatusText())}</p>`;
   }
   function renderReadPanel() {
@@ -1861,6 +1905,7 @@
         <button class="read-speed ${readTabMode ? 'on' : ''}" data-read-tab="1">On</button>
         <button class="read-speed ${!readTabMode ? 'on' : ''}" data-read-tab="0">Off</button>
       </div>
+      <div style="margin-bottom:12px;">${unmarkRowHtml(false)}</div>
       <p class="read-lab">Speed</p>
       <div style="display:flex; gap:5px; margin-bottom:12px;">
         ${[['Slow', 0.8], ['Normal', 1], ['Fast', 1.3]].map(([l, v]) => `<button class="read-speed ${readSpeed === v ? 'on' : ''}" data-read-speed="${v}">${l}</button>`).join('')}
@@ -4114,12 +4159,21 @@
     const i = GROUP_LADDER.indexOf(String(priorityKey(r.priority, r.folders)));
     return (i >= 0 && i < GROUP_LADDER.length - 1) ? GROUP_LADDER[i + 1] : null;
   }
-  function groupDowngrade(id) {
+  // ↓ 1 for the whole page: every row on it goes one step down.
+  function groupDowngradeAll() {
+    const ids = (groupIds || []).filter(id => { const r = reminders.find(x => x.id === id); return r && groupNextStep(r); });
+    if (!ids.length) { render(); return; }
+    snapGroup(ids); // "Previous" undoes the whole page at once
+    ids.forEach(id => groupDowngrade(id, true));
+    save();
+    render();
+  }
+  function groupDowngrade(id, batch) {
     const r = reminders.find(x => x.id === id);
     if (!r) return;
     const step = groupNextStep(r);
     if (!step) return;
-    snapGroup([id]);
+    if (!batch) snapGroup([id]);
     const pr = parseInt(step, 10);
     let fl = (r.folders || []).slice();
     if (step.endsWith('P')) {
@@ -4135,6 +4189,7 @@
     r.groupFirst = null; // dealt with in the group → mark cleared
     r.updated = Date.now(); r.version = (r.version || 1) + 1;
     logChange(r.id, r.title);
+    if (batch) return;
     save();
     render();
   }
@@ -4158,6 +4213,28 @@
   }
   let pendingGroupDown = null; // reminder id waiting on the downgrade "Are you sure?"
   function renderGroupDownConfirm() {
+    if (pendingGroupDown === '*all*') {
+      const rows = (groupIds || []).map(id => reminders.find(x => x.id === id)).filter(r => r && groupNextStep(r));
+      if (!rows.length) { pendingGroupDown = null; return ''; }
+      const leave = rows.filter(r => parseInt(groupNextStep(r), 10) !== 1).length;
+      const tags = rows.filter(r => groupNextStep(r) === '1' && (inFolder(r, 'P') || inFolder(r, 'PP'))).length;
+      const list = rows.slice(0, 10).map(r => `<li>${escapeHtml(r.title)}: <b>${escapeHtml(String(priorityKey(r.priority, r.folders)))}</b> &rarr; <b>${escapeHtml(groupNextStep(r))}</b></li>`).join('');
+      return `
+      <div class="alarm-overlay">
+        <div class="alarm-card">
+          <div class="alarm-glyph">?</div>
+          <p class="alarm-title" style="font-size:24px; font-weight:700; margin:6px 0 4px;">Are you sure?</p>
+          <p class="alarm-time" style="font-size:16px;">Downgrade all <b>${rows.length}</b> reminder${rows.length === 1 ? '' : 's'} on this page by one step</p>
+          <ul style="text-align:left; font-size:13px; margin:8px 0; padding-left:20px; max-height:180px; overflow:auto;">${list}</ul>
+          ${tags ? `<p class="alarm-time" style="font-size:14px;">${tags} will lose P / PP (1P &rarr; 1).</p>` : ''}
+          ${leave ? `<p class="alarm-time" style="font-size:14px;">${leave} will stop popping up (only priority 1 pops up).</p>` : ''}
+          <div class="alarm-actions">
+            <button class="alarm-done-btn" id="confirm-group-down-btn" style="background:var(--ember);">Yes, downgrade all</button>
+            <button class="alarm-dismiss-btn" id="cancel-group-down-btn">Cancel</button>
+          </div>
+        </div>
+      </div>`;
+    }
     const r = reminders.find(x => x.id === pendingGroupDown);
     const step = r ? groupNextStep(r) : null;
     if (!r || !step) { pendingGroupDown = null; return ''; }
@@ -4390,6 +4467,7 @@
           ${pageNav}
           ${groupNewBarHtml()}
           <div style="margin:10px 0 12px;">${rows}</div>
+          <div style="display:flex; justify-content:center; margin:0 0 10px;"><button type="button" class="snooze-btn" data-group-down="*all*" style="padding:6px 16px;" title="Downgrade every reminder on this page by one step">&darr; 1 all ${ids.length}</button></div>
           <p class="snooze-label">Snooze all ${ids.length} for</p>
           <div class="snooze-grid" style="grid-template-columns:repeat(7, 1fr);">
             <button class="snooze-btn" data-group-snooze="1">1m</button>
@@ -5966,7 +6044,7 @@
   // Delete and ↓ on a group row ask "Are you sure?" first.
   delegate('[data-group-delete-ask]', el => deleteFromAlarm(el.dataset.groupDeleteAsk));
   delegate('[data-group-down]', el => { pendingGroupDown = el.dataset.groupDown; render(); });
-  delegate('#confirm-group-down-btn', () => { const id = pendingGroupDown; pendingGroupDown = null; if (id) groupDowngrade(id); else render(); });
+  delegate('#confirm-group-down-btn', () => { const id = pendingGroupDown; pendingGroupDown = null; if (id === '*all*') groupDowngradeAll(); else if (id) groupDowngrade(id); else render(); });
   delegate('#cancel-group-down-btn', () => { pendingGroupDown = null; render(); });
   delegate('[data-group-one-min]', el => groupSnoozeOne(el.dataset.groupOneId, parseInt(el.dataset.groupOneMin, 10)));
   // 4 AM on a group row asks "Are you sure?" first.
@@ -5986,6 +6064,10 @@
   delegate('#cancel-group-unmark-btn', () => { pendingGroupUnmark = null; render(); });
   delegate('#group-undo-btn', undoGroupAction);
   delegate('#group-show-new', () => groupShowNew());
+  delegate('[data-unmark-ask]', el => { const k = el.dataset.unmarkAsk; if (!unmarkCount(k)) return; unmarkAsk = k; unmarkUndo = null; render(); });
+  delegate('[data-unmark-yes]', () => { if (unmarkAsk) unmarkAll(unmarkAsk); });
+  delegate('[data-unmark-cancel]', () => { unmarkAsk = null; render(); });
+  delegate('[data-unmark-undo]', () => unmarkUndoNow());
   delegate('#exit-folder-run-btn', () => endFolderRun(false));
   delegate('#folder-run-done-close', () => { folderRunDone = null; render(); });
   delegate('#folder-run-resume-btn', () => { const name = folderRunPausedAsk; folderRunPausedAsk = null; alertsPaused = false; folderRunNote = ''; startFolderRun(name); });
