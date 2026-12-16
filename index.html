@@ -1537,6 +1537,8 @@
   // screen, so searching / typing isn't disturbed.
   let readRAKey = '';
   function readUpdateUI() {
+    const gb = document.getElementById('read-go-btn');
+    if (gb) { const on = readIsOn(); gb.innerHTML = on ? '&#9632; Stop' : '&#9654; Read'; gb.style.background = on ? '#d32f2f' : 'var(--ember)'; }
     // RA tab open: redraw it when the reading moves on (popup only, so the
     // main page's search box etc. is untouched).
     if (groupRA && popupStyle === 'group' && document.querySelector('[data-ra-view]')) {
@@ -1550,7 +1552,7 @@
     const ptg = document.getElementById('popup-read-toggle');
     if (ptg) { const on = readIsOn(); ptg.classList.toggle('on', on); ptg.innerHTML = on ? '&#9632; Stop' : '&#9654; Read'; ptg.title = on ? 'Stop reading aloud' : 'Start Read aloud'; }
     const go = document.getElementById('read-go-btn');
-    if (go) go.textContent = readRunning ? '\ud83d\udd0a Reading\u2026' : '\u25b6 Read';
+    if (go) { const on = readIsOn(); go.innerHTML = on ? '&#9632; Stop' : '&#9654; Read'; go.style.background = on ? '#d32f2f' : 'var(--ember)'; }
     document.querySelectorAll('.reminder.reading-now').forEach(el => { if (el.dataset.cardId !== readCurrentId) el.classList.remove('reading-now'); });
     const card = readCurrentId && document.querySelector(`[data-card-id="${readCurrentId}"]`);
     if (card) card.classList.add('reading-now');
@@ -1654,6 +1656,7 @@
     }
   }
   async function readAloudStart() {
+    if (readUserStopped) setReadUserStopped(false); // ▶ Read lets it start by itself again
     if (readEngine === 'google' && ttsKey) unlockReadAudio(); // must happen right in the tap
     if (readRunning) {
       if (!readStopFlag) return;
@@ -1795,6 +1798,11 @@
      - After you tap Stop, it won't start again for the ones already due
        then; only a reminder that falls due later starts it again. */
   const READ_AUTO_KEY = 'reminders_read_auto_v1';
+  // After you tap Stop, nothing starts reading by itself (not PP, P or
+  // 🔊 falling due) until you tap ▶ Read again. Kept on this device.
+  const READ_HELD_KEY = 'reminders_read_held_v1';
+  let readUserStopped = readLoad(READ_HELD_KEY, false) === true;
+  function setReadUserStopped(v) { readUserStopped = !!v; readSaveKey(READ_HELD_KEY, readUserStopped); }
   let readAuto = readLoad(READ_AUTO_KEY, true) !== false;
   let readAutoSuppress = new Set();   // trigger keys that were due when you pressed Stop
   let readAutoPending = false;        // wants to start, waiting for a first tap
@@ -1808,6 +1816,7 @@
       .map(readKeyOf);
   }
   function readAutoCheck() {
+    if (readUserStopped && !readRunning) { if (readAutoPending) { readAutoPending = false; render(); } return; } // stopped by you: wait for ▶ Read
     if (!readAuto || readRunning) { if (readAutoPending && (readRunning || !readAuto)) { readAutoPending = false; render(); } return; }
     const keys = readTriggerKeys();
     const live = new Set(keys);
@@ -1822,8 +1831,10 @@
   }
   function readManualStop() {
     readResumeOnShow = false;
+    setReadUserStopped(true);
     readAutoSuppress = new Set(readTriggerKeys()); // don't jump straight back in
     readAloudStop();
+    render();
   }
   function setReadAuto(on) { readAuto = !!on; readSaveKey(READ_AUTO_KEY, readAuto); if (readAuto) readAutoSuppress = new Set(); render(); setTimeout(readAutoCheck, 50); }
   function readAutoHintHtml() {
@@ -1933,11 +1944,11 @@
         <span style="font-size:11.5px; color:#085041;">${readRepeat === 1 ? 'Each reminder is read once' : `Each reminder is read ${readRepeat} times, then the next one`}</span>
       </div>
       <div style="display:flex; gap:8px; flex-wrap:wrap;">
-        <button class="read-btn" id="read-go-btn" style="background:var(--ember); color:#fff; flex:1; min-width:120px;">${readRunning ? '\ud83d\udd0a Reading\u2026' : '\u25b6 Read'}</button>
-        <button class="read-btn" id="read-stop-btn" style="background:#fde8e8; color:#d32f2f;">&#9632; Stop</button>
+        <button class="read-btn" id="read-go-btn" style="background:${readIsOn() ? '#d32f2f' : 'var(--ember)'}; color:#fff; flex:1; min-width:120px;">${readIsOn() ? '&#9632; Stop' : '&#9654; Read'}</button>
         <button class="read-btn" id="read-reset-btn" style="background:#e5eaf3; color:#4A67A1;">&#8634; Start over</button>
       </div>
       <p class="read-status">${escapeHtml(readStatusText())}</p>
+      ${readUserStopped && !readIsOn() ? `<p style="font-size:11.5px; color:#d32f2f; margin:-4px 0 8px;">Stopped &middot; won't start by itself until you tap &#9654; Read.</p>` : ''}
       <p style="font-size:11px; color:var(--muted); margin:4px 0 0;">${readUsingGoogle()
         ? 'Voice: Google \u00b7 ' + escapeHtml((TTS_VOICES.find(v => v[0] === ttsVoice) || [0, ttsVoice])[1]) + ' \u00b7 keeps reading with the screen locked'
         : (!readSupported ? 'Voice: not supported in this browser' : (pickReadVoice() ? 'Voice: ' + escapeHtml(pickReadVoice().name) + ' \u00b7 phone: stops when the screen locks' : 'Voice: device default (no voice list yet)'))}</p>
@@ -6002,7 +6013,7 @@
   delegate('[data-read-only-marked]', el => setReadOnlyMarked(el.dataset.readOnlyMarked === '1'));
   delegate('[data-read-pick]', el => toggleReadPick(el.dataset.readPick));
   delegate('[data-read-speed]', el => setReadSpeed(parseFloat(el.dataset.readSpeed)));
-  delegate('#read-go-btn', () => readAloudStart());
+  delegate('#read-go-btn', () => { if (readIsOn()) readManualStop(); else readAloudStart(); });
   delegate('[data-read-engine]', el => setReadEngine(el.dataset.readEngine));
   delegate('#tts-key-save', () => saveTtsKey());
   delegate('#tts-test-btn', () => testTtsVoice());
