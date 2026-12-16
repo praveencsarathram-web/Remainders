@@ -1007,7 +1007,7 @@
   // (no PP, P or Priority tag), 'x' = only reminders ✕'d out of a group.
   // 'voice' = due 🔊 marked reminders of any priority (1–5).
   // ⭐ replaced the ✕ tab (the ✕ button on each row still works as before).
-  const GROUP_FILTERS = ['all', 'one', 'star', 'voice'];
+  const GROUP_FILTERS = ['all', 'one', 'x', 'star', 'voice'];
   const GROUP_FILTER_LABELS = { all: 'All', one: '1', x: '\u2715', star: '\u2b50', voice: '\ud83d\udd0a' };
   function groupTabIsMarkList() { const f = settings.groupFilter; return f === 'voice' || f === 'star'; }
   let settings = { popupMode: 'all', popupModeUpdated: 0, groupFilter: 'all', groupFilterUpdated: 0, nowId: null, nowUpdated: 0 };
@@ -1030,7 +1030,7 @@
              nowId: nw.nowId, nowUpdated: nw.nowUpdated };
   }
   function groupFilterMatches(r) {
-    // Due PP and P are on top of every tab (All, 1, ⭐, 🔊).
+    // Due PP and P are on top of every tab (All, 1, ✕, ⭐, 🔊).
     if (inFolder(r, 'PP') || inFolder(r, 'P')) return true;
     const f = settings.groupFilter || 'all';
     if (f === 'x') return !!r.groupFirst;
