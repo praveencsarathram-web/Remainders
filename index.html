@@ -532,7 +532,7 @@
   .readmark-btn { border:1.5px solid var(--ember); background:#fff; color:var(--ember); border-radius:12px; padding:2px 9px;
     font-size:12px; cursor:pointer; font-family:inherit; flex-shrink:0; line-height:1.4; }
   .readmark-btn.on { background:var(--ember); color:#fff; }
-  /* ⭐ mark: read twice as often in Read aloud (synced) */
+  /* ⭐ mark: read every other reading in Read aloud (synced) */
   .starmark-btn { border:1.5px solid #c9a227; background:#fff; color:#b8901a; border-radius:12px; padding:2px 9px;
     font-size:12px; cursor:pointer; font-family:inherit; flex-shrink:0; line-height:1.4; }
   .starmark-btn.on { background:#f5c518; border-color:#c9a227; color:#000; }
@@ -1256,8 +1256,8 @@
     const on = !!r.starMark;
     // Group popup: star on also turns on the read mark.
     if (inGroup) return `<button type="button" class="starmark-btn ${on ? 'on' : ''}" data-group-star-mark="${r.id}" title="${on ? 'Unmark star' : 'Star (also marks for Read aloud)'}" aria-pressed="${on}">&#11088;</button>`;
-    if (wide) return `<button type="button" class="starmark-btn ${on ? 'on' : ''}" data-star-mark="${r.id}" aria-pressed="${on}" style="width:100%; padding:7px; border-radius:8px; margin-bottom:6px; font-weight:700;">${on ? '&#11088; Star reminder (tap to unmark)' : '&#11088; Mark as star (read twice as often)'}</button>`;
-    return `<button type="button" class="starmark-btn ${on ? 'on' : ''}" data-star-mark="${r.id}" title="${on ? 'Unmark star' : 'Star: read twice as often in Read aloud'}" aria-pressed="${on}">&#11088;</button>`;
+    if (wide) return `<button type="button" class="starmark-btn ${on ? 'on' : ''}" data-star-mark="${r.id}" aria-pressed="${on}" style="width:100%; padding:7px; border-radius:8px; margin-bottom:6px; font-weight:700;">${on ? '&#11088; Star reminder (tap to unmark)' : '&#11088; Mark as star (every other reading)'}</button>`;
+    return `<button type="button" class="starmark-btn ${on ? 'on' : ''}" data-star-mark="${r.id}" title="${on ? 'Unmark star' : 'Star: read every other reading in Read aloud'}" aria-pressed="${on}">&#11088;</button>`;
   }
   function readKeyOf(r) { return r.id + '@' + (r.when || ''); }
   // Read aloud follows the Popups setting (All / Except Praveen / Only
@@ -1316,24 +1316,18 @@
       .sort((a, b) => parseTime(a.when) - parseTime(b.when));
   }
   function readStarText(r) { return 'Star reminder. ' + readLine(r); }
-  /* One round of normal reading. Every ⭐ reminder is read twice for each
-     time a normal one is read once (a reminder that is both ⭐ and 🔊 counts
-     as a star: 2x, not 3x). The two readings of a star are spread out:
-     stars, first half of the normal ones, stars again, second half. */
+  /* Stars every other reading: after each normal reading comes one star.
+     Stars take turns (S1, S2, S3, S1 …) carrying on across rounds. A
+     reminder that is both ⭐ and 🔊 counts only as a star. No normal ones
+     due: only the stars, in turn. */
   let readCurrentSlot = 1;
-  function readRound() {
-    const stars = readStarPool();
-    const starIds = new Set(stars.map(r => r.id));
-    const normals = readQueue().filter(r => !starIds.has(r.id));
-    const half = Math.ceil(normals.length / 2);
-    const st = slot => stars.map(r => ({ r, slot, star: true }));
-    const nm = list => list.map(r => ({ r, slot: 1, star: false }));
-    return st(1).concat(nm(normals.slice(0, half)), st(2), nm(normals.slice(half)));
-  }
+  let readStarOwed = false; // a normal one was just read: a star comes next
+  function readNormals() { return readQueue(); } // readQueue already leaves out ⭐ ones
+  function readNextIsStar() { const st = readStarPool().length; return st > 0 && (readStarOwed || !readNormals().length); }
   function readSlotKey(e) { return readKeyOf(e.r) + (e.slot === 2 ? '#2' : ''); }
   function readStarStatus() {
     const n = readStarPool().length;
-    return `⭐ Star reminder · read twice as often · ${n} star reminder${n === 1 ? '' : 's'} due`;
+    return `⭐ Star reminder · every other reading · ${n} star reminder${n === 1 ? '' : 's'} due`;
   }
   function saveReadDone() {
     const live = new Set(reminders.map(readKeyOf));
@@ -1722,29 +1716,46 @@
         continue;
       }
       readCurrentLevel = 'n';
-      const seq = readRound();
-      if (!seq.length) { readMsg = 'No due reminders match your choice.'; break; }
-      const ni = seq.findIndex(e => !readDone.has(readSlotKey(e)));
-      if (ni < 0) {
+      const q = readNormals();
+      const stars = readStarPool();
+      if (!q.length && !stars.length) { readMsg = 'No due reminders match your choice.'; break; }
+      if (stars.length && (readStarOwed || !q.length)) {
+        // ⭐ turn
+        const sr = stars[readStarIdx % stars.length];
+        readCurrentLevel = 's'; readCurrentId = sr.id;
+        readMsg = '';
+        readUpdateUI(); scrollToReading(); readMediaSession(sr, 0, 0, 'Star reminder');
+        if (readUsingGoogle()) { const nq = q.find(r => !readDone.has(readKeyOf(r))) || q[0]; if (nq) ttsGet(readLine(nq)).catch(() => {}); }
+        const sres = await readSayRepeat(readStarText(sr));
+        if (readStopFlag) break;
+        if (readSkipFlag) { readSkipFlag = false; quickFails = 0; continue; }
+        if (readNextFlag) { readNextFlag = false; quickFails = 0; readStarIdx++; readStarOwed = false; noteRead(sr); continue; }
+        if (sres.fatal) { readMsg = sres.fatal; break; }
+        if (!sres.ok || !sres.started) { if (++quickFails >= 2) { readMsg = 'Your device didn\'t play the sound. Check the volume, then tap \u25b6 Read again.'; break; } continue; }
+        quickFails = 0; readStarIdx++; readStarOwed = false; noteRead(sr);
+        continue;
+      }
+      readStarOwed = false;
+      const next = q.find(r => !readDone.has(readKeyOf(r)));
+      if (!next) {
         // Every one read: go round again from 1.
         readDone = new Set(); saveReadDone(); readLap++;
         readMsg = 'All read. Starting again from 1\u2026'; readUpdateUI();
         continue; // round again straight away
       }
-      const ent = seq[ni], next = ent.r;
-      readCurrentLevel = ent.star ? 's' : 'n'; readCurrentId = next.id; readCurrentSlot = ent.slot;
-      readMsg = `Reading ${ni + 1} of ${seq.length}` + (readLap > 1 ? ` \u00b7 round ${readLap}` : '');
-      readUpdateUI(); scrollToReading(); readMediaSession(next, ni + 1, seq.length, ent.star ? 'Star reminder' : undefined);
-      const say = e => e.star ? readStarText(e.r) : readLine(e.r);
+      const i = q.indexOf(next) + 1;
+      readCurrentId = next.id;
+      readMsg = '';
+      readUpdateUI(); scrollToReading(); readMediaSession(next, i, q.length);
       if (readUsingGoogle()) {
-        // Get the next two ready while this one plays, so there's no gap
-        // (and no network wait) when the phone is locked.
-        seq.slice(ni + 1).filter(e => !readDone.has(readSlotKey(e))).slice(0, 2).forEach(e => ttsGet(say(e)).catch(() => {}));
+        // Get the next ones ready while this one plays (no gap when locked).
+        if (stars.length) ttsGet(readStarText(stars[readStarIdx % stars.length])).catch(() => {});
+        q.filter(r => r !== next && !readDone.has(readKeyOf(r))).slice(0, 1).forEach(r => ttsGet(readLine(r)).catch(() => {}));
       }
-      const res = await readSayRepeat(say(ent));
+      const res = await readSayRepeat(readLine(next));
       if (readStopFlag) break;
       if (readSkipFlag) { readSkipFlag = false; quickFails = 0; continue; } // it was snoozed mid-sentence
-      if (readNextFlag) { readNextFlag = false; quickFails = 0; readDone.add(readSlotKey(ent)); saveReadDone(); noteRead(next); continue; } // lock-screen "next"
+      if (readNextFlag) { readNextFlag = false; quickFails = 0; readDone.add(readKeyOf(next)); saveReadDone(); noteRead(next); readStarOwed = true; continue; } // lock-screen "next"
       if (res.fatal) { readMsg = res.fatal; break; }
       if (!res.ok || !res.started) {
         if (++quickFails >= 2) {
@@ -1758,7 +1769,8 @@
         continue; // try the same one once more
       }
       quickFails = 0;
-      readDone.add(readSlotKey(ent)); saveReadDone(); noteRead(next);
+      readDone.add(readKeyOf(next)); saveReadDone(); noteRead(next);
+      readStarOwed = true; // a star comes next
     }
     clearInterval(prioWatch);
     readRunning = false; readCurrentId = null; readSkipFlag = false; readNextFlag = false; readCurrentLevel = 'n';
@@ -1830,7 +1842,7 @@
     readAloudStop();
     readAutoSuppress = new Set(readTriggerKeys());
     readDone = new Set(); readLap = 1; readMsg = ''; saveReadDone();
-    readNormalCount = 0; readStarIdx = 0; // star count starts again too
+    readNormalCount = 0; readStarIdx = 0; readStarOwed = false; // star turns start again too
     setTimeout(render, 30);
   }
   function toggleReadPick(c) {
@@ -1840,9 +1852,9 @@
   }
   function setReadSpeed(v) { readSpeed = v; readSaveKey(READ_SPEED_KEY, v); render(); }
   function readStatusText() {
-    if (readRunning && readCurrentId && !readStopFlag && (readCurrentLevel === 's' || readCurrentLevel === 'n')) {
-      const seq = readRound(); const i = seq.findIndex(e => e.r.id === readCurrentId && e.slot === readCurrentSlot);
-      if (i >= 0) return (readCurrentLevel === 's' ? '\u2b50 ' : '') + `Reading ${i + 1} of ${seq.length}` + (readLap > 1 ? ` \u00b7 round ${readLap}` : '') + readRepSuffix();
+    if (readRunning && readCurrentId && !readStopFlag && readCurrentLevel === 's') {
+      const st = readStarPool(); const i = st.findIndex(r => r.id === readCurrentId);
+      return `\u2b50 Star ${i + 1} of ${st.length} \u00b7 every other reading` + readRepSuffix();
     }
     if (readRunning && readCurrentId && !readStopFlag && readCurrentLevel === 'g') {
       const rows = readPageRows(), i = rows.findIndex(r => r.id === readCurrentId);
@@ -1861,12 +1873,14 @@
       if (i >= 0) return `Reading ${i + 1} of ${q.length}` + (readLap > 1 ? ` \u00b7 round ${readLap}` : '') + readRepSuffix();
     }
     if ((readRunning && !readStopFlag) || readMsg) return readMsg;
-    const q = readRound();
+    const q = readNormals(), sn = readStarPool().length;
+    const sPart = sn ? ` \u00b7 ${sn} \u2b50 every other reading` : '';
+    if (!q.length && sn) return `${sn} \u2b50 star reminder${sn === 1 ? '' : 's'} due. Read takes them in turn.`;
     if (!q.length) return !readPicks.length ? 'Pick what to read.' : (readOnlyMarked ? 'No marked reminders with these priorities are due right now.' : 'No due reminders match your choice right now.');
-    const doneCount = q.filter(e => readDone.has(readSlotKey(e))).length;
-    if (!doneCount) return `${q.length} reading${q.length === 1 ? '' : 's'} in a round (\u2b50 twice each). Read starts at 1.`;
-    const nextPos = q.findIndex(e => !readDone.has(readSlotKey(e))) + 1;
-    return `Paused \u00b7 ${doneCount} of ${q.length} read \u00b7 Read carries on at ${nextPos}.`;
+    const doneCount = q.filter(r => readDone.has(readKeyOf(r))).length;
+    if (!doneCount) return `${q.length} due reminder${q.length === 1 ? '' : 's'} match${sPart}. Read starts at 1.`;
+    const nextPos = q.findIndex(r => !readDone.has(readKeyOf(r))) + 1;
+    return `Paused \u00b7 ${doneCount} of ${q.length} read${sPart} \u00b7 Read carries on ${readNextIsStar() ? 'with a \u2b50, then ' : 'at '}${nextPos}.`;
   }
   // Small Read / Stop toggle shown inside the regular and group popups.
   function readIsOn() { return readRunning && !readStopFlag; }
@@ -1895,7 +1909,7 @@
       </div>
       </div>
       ${readOnlyMarked ? `<p style="font-size:11.5px; color:var(--muted); margin:-6px 0 12px;">Due PP and P reminders still take over (Double priority / Priority).</p>` : ''}
-      <p style="font-size:11.5px; color:#085041; margin:-4px 0 12px;">&#11088; Star reminders: read twice as often as the others, whatever chips are on &middot; ${reminders.filter(r => r.starMark && !r.trashed).length} marked, ${readStarPool().length} due</p>
+      <p style="font-size:11.5px; color:#085041; margin:-4px 0 12px;">&#11088; Star reminders: one after every normal reading, taking turns, whatever chips are on &middot; ${reminders.filter(r => r.starMark && !r.trashed).length} marked, ${readStarPool().length} due</p>
       <p class="read-lab">Start by itself when PP, P or &#128266; marked reminders fall due</p>
       <div style="display:flex; gap:6px; margin-bottom:12px;">
         <button class="read-speed ${readAuto ? 'on' : ''}" data-read-auto="1">On</button>
@@ -4372,9 +4386,8 @@
         : readCurrentLevel === 's' ? '<span class="ra-lbl ra-star">&#11088; Star</span>'
         : '<span class="ra-lbl ra-reading">&#128266; Reading</span>';
     } else if (started) {
-      const q = readRound();
-      const e = q.find(x => !readDone.has(readSlotKey(x))) || q[0] || null;
-      top = e ? e.r : null;
+      if (readNextIsStar()) { const st = readStarPool(); top = st[readStarIdx % st.length] || null; }
+      else { const q = readNormals(); top = q.find(r => !readDone.has(readKeyOf(r))) || q[0] || null; }
       if (top) topLabel = '<span class="ra-lbl ra-next">Up next</span>';
     }
     const seen = new Set(top ? [top.id] : []);
@@ -5591,7 +5604,7 @@
             ${renderFolderShortcuts('add', null, addFolders, addPriority === 1)}
           </div>
           <button type="button" class="readmark-btn ${addReadMark ? 'on' : ''}" id="add-read-mark" aria-pressed="${addReadMark}" style="width:100%; padding:8px; border-radius:8px; margin-bottom:10px; font-weight:700;">${addReadMark ? '&#128266; Marked for Read aloud (tap to unmark)' : '&#128266; Mark for Read aloud'}</button>
-          <button type="button" class="starmark-btn ${addStarMark ? 'on' : ''}" id="add-star-mark" aria-pressed="${addStarMark}" style="width:100%; padding:8px; border-radius:8px; margin-bottom:10px; font-weight:700;">${addStarMark ? '&#11088; Star reminder (tap to unmark)' : '&#11088; Mark as star (read twice as often)'}</button>
+          <button type="button" class="starmark-btn ${addStarMark ? 'on' : ''}" id="add-star-mark" aria-pressed="${addStarMark}" style="width:100%; padding:8px; border-radius:8px; margin-bottom:10px; font-weight:700;">${addStarMark ? '&#11088; Star reminder (tap to unmark)' : '&#11088; Mark as star (every other reading)'}</button>
           <input type="datetime-local" class="edit-time-input" id="add-popup-time" value="${timeValue}" />
           <p class="snooze-label" style="margin-top:10px;">Push time forward by</p>
           <div class="snooze-grid">
