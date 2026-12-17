@@ -1316,6 +1316,8 @@
   // Only the reminder's own text is spoken; number, priority and due time
   // are shown in the panel instead.
   function readLine(r) { return String(r.title || '').trim() || 'Untitled reminder'; }
+  // ⭐ reminders are read with "Star reminder." in front, in every tab.
+  function readTabText(r) { return (r.starMark ? 'Star reminder. ' : '') + readLine(r); }
 
   /* ---- Google voice (plays as real audio, so it keeps going with the
      phone locked, like a podcast, with controls on the lock screen) ----
@@ -1687,9 +1689,9 @@
       readUpdateUI(); scrollToReading(); readMediaSession(next, i, q.length);
       if (readUsingGoogle()) {
         // Get the next one ready while this one plays (no gap when locked).
-        q.filter(r => r !== next && !done.has(readKeyOf(r))).slice(0, 1).forEach(r => ttsGet(readLine(r)).catch(() => {}));
+        q.filter(r => r !== next && !done.has(readKeyOf(r))).slice(0, 1).forEach(r => ttsGet(readTabText(r)).catch(() => {}));
       }
-      const res = await readSayRepeat(readLine(next));
+      const res = await readSayRepeat(readTabText(next));
       if (readStopFlag) break;
       if (readSkipFlag) { readSkipFlag = false; quickFails = 0; continue; } // snoozed mid-sentence or tab switched
       if (readNextFlag) { readNextFlag = false; quickFails = 0; readTabDone[tab].add(readKeyOf(next)); saveReadTabDone(); noteRead(next); continue; } // lock-screen "next"
