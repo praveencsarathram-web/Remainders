@@ -625,6 +625,24 @@
   .popup-read-tg.on { background:#fde8e8; border-color:#d32f2f; color:#d32f2f; }
   .popup-read-status { font-size:11.5px; color:#085041; margin:6px 0 10px; min-height:16px; }
   .list-empty { padding:22px; color:var(--muted); font-size:13px; text-align:center; }
+  /* Select by condition (Select mode) */
+  .cond-panel { border:1.5px solid var(--select); border-radius:14px; padding:12px 14px; margin:0 0 16px; background:var(--card); font-family:'IBM Plex Sans', -apple-system, system-ui, sans-serif; }
+  .cond-panel.chg { border-color:var(--ember); background:var(--ember-soft); }
+  .cond-head { display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; }
+  .cond-head b { color:var(--select); font-size:14px; }
+  .cond-panel.chg .cond-head b { color:#000; }
+  .cond-lab { font-size:11.5px; color:var(--muted); margin:10px 0 5px; font-weight:600; }
+  .cond-row { display:flex; gap:5px; flex-wrap:wrap; align-items:center; }
+  .cond-btn { border:1.5px solid var(--line); background:#fff; color:#000; border-radius:14px; padding:5px 12px; font-size:12.5px; font-weight:600; cursor:pointer; font-family:inherit; }
+  .cond-btn.on { background:#FF0000; border-color:#FF0000; color:#fff; }
+  .cond-btn.mixed { border:1.5px dashed #FF0000; color:#FF0000; }
+  .cond-seg { display:inline-flex; align-items:stretch; border:1px solid var(--line); border-radius:14px; overflow:hidden; margin:0 6px 5px 0; }
+  .cond-seg > span { display:flex; align-items:center; padding:0 8px 0 10px; font-size:12px; font-weight:600; background:#f6fbfa; }
+  .cond-seg button { border:none; border-left:1px solid var(--line); background:#fff; color:#000; padding:5px 10px; font-size:12px; cursor:pointer; font-family:inherit; }
+  .cond-seg button.on { background:#FF0000; color:#fff; }
+  .cond-hint { font-size:12px; color:#085041; margin:8px 0 0; }
+  .cond-go { border:none; border-radius:8px; padding:8px 14px; font-size:13px; font-weight:600; cursor:pointer; font-family:inherit; }
+  .cond-small { border:1px solid var(--line); background:#fff; color:var(--select); border-radius:14px; padding:4px 11px; font-size:12px; font-weight:600; cursor:pointer; font-family:inherit; }
 </style>
 </head>
 <body>
@@ -4570,6 +4588,243 @@
     return r.when ? parseTime(r.when) : Infinity;
   }
 
+  /* ---------------- Select by condition (Select mode) ----------------
+     Top panel: pick an exact combination (priority, tags, marks, status)
+     and select every reminder that matches. A tag or mark button in red
+     means "has it", white means "doesn't have it".
+     Change panel: red = the selected reminders will have it after Apply,
+     white = they won't; it starts out showing what they have now (dashed
+     red = some have it, left as it is unless tapped). Only what changes is
+     applied, with "Are you sure?" first and Undo for 10 seconds. Includes
+     checked / unchecked and due / upcoming reminders (Status chooses). */
+  const COND_PRI = ['1P', '1', '2P', '2', '3', '4', '5'];
+  const COND_TM = [['PP', 'PP'], ['P', 'P'], ['Praveen', 'Praveen'], ['B+', 'B+'], ['star', '&#11088; Star'], ['read', '&#128266; Read'], ['now', 'N (NOW)']];
+  let condPanelOpen = true;
+  let condPri = [];
+  let condOn = new Set();
+  let condChk = 'any';   // any | no (unchecked) | yes (checked)
+  let condDue = 'any';   // any | yes (due now) | no (upcoming)
+  let chgP = null;       // priority to set ('1P', '1', ...) or null = keep
+  let chgK = {};         // tag / mark -> true / false (only the ones tapped)
+  let chgSig = '';
+  let condConfirm = false;
+  let condUndo = null, condUndoTimer = null;
+  function condKeyOf(r) { return String(priorityKey(r.priority, r.folders)); }
+  function condHas(r, k) {
+    if (k === 'star') return !!r.starMark;
+    if (k === 'read') return !!r.readMark;
+    if (k === 'now') return isNow(r.id);
+    return folderListOf(r.folders).includes(k);
+  }
+  function condMatch(r) {
+    if (r.trashed) return false;
+    if (condPri.length && !condPri.includes(condKeyOf(r))) return false;
+    for (const [k] of COND_TM) if (condHas(r, k) !== condOn.has(k)) return false;
+    if (condChk === 'yes' && !r.done) return false;
+    if (condChk === 'no' && r.done) return false;
+    if (condDue === 'yes' && !isDue(r)) return false;
+    if (condDue === 'no' && isDue(r)) return false;
+    return true;
+  }
+  function condMatches() { return reminders.filter(condMatch); }
+  function condSelected() { return reminders.filter(r => selectedIds.has(r.id) && !r.trashed); }
+  // A different selection starts the change panel afresh.
+  function chgSyncSig() {
+    const s = [...selectedIds].sort().join(',');
+    if (s !== chgSig) { chgSig = s; chgP = null; chgK = {}; condConfirm = false; }
+  }
+  function chgCur(k) {
+    const s = condSelected();
+    const n = s.filter(r => condHas(r, k)).length;
+    return n === 0 ? false : (n === s.length ? true : 'mixed');
+  }
+  function chgCurP() {
+    const s = condSelected();
+    if (!s.length) return null;
+    const k0 = condKeyOf(s[0]);
+    return s.every(r => condKeyOf(r) === k0) ? k0 : null;
+  }
+  function chgTarget(k) { return (k in chgK) ? chgK[k] : chgCur(k); }
+  function chgList() {
+    const s = condSelected(), out = [];
+    if (chgP && s.some(r => condKeyOf(r) !== chgP)) out.push('priority ' + chgP);
+    COND_TM.forEach(([k, l]) => {
+      if (!(k in chgK)) return;
+      const v = chgK[k];
+      if (s.some(r => condHas(r, k) !== v)) out.push((v ? 'add ' : 'remove ') + l.replace(/&#\d+;\s?/, ''));
+    });
+    return out;
+  }
+  function condTogglePri(p) { condPri = condPri.includes(p) ? condPri.filter(x => x !== p) : condPri.concat([p]); render(); }
+  function condToggleTM(k) {
+    if (condOn.has(k)) { condOn.delete(k); if (k === 'P') condOn.delete('PP'); }
+    else { condOn.add(k); if (k === 'PP') condOn.add('P'); } // every PP also has P
+    render();
+  }
+  function condSetStatus(which, v) { if (which === 'chk') condChk = v; else condDue = v; render(); }
+  function condReset() { condPri = []; condOn = new Set(); condChk = 'any'; condDue = 'any'; render(); }
+  function condSelectMatching(add) {
+    const ids = condMatches().map(r => r.id);
+    if (!add) selectedIds = new Set(ids); else ids.forEach(id => selectedIds.add(id));
+    render();
+  }
+  function chgSetP(p) {
+    chgP = (chgP === p) ? null : p;
+    // Only 1P can carry P / PP (same rule as everywhere else).
+    if (chgP && chgP !== '1P') { chgK.P = false; chgK.PP = false; }
+    render();
+  }
+  function chgToggleK(k) {
+    const v = chgTarget(k) !== true;
+    chgK[k] = v;
+    if (k === 'PP' && v) chgK.P = true;
+    if (k === 'P' && !v) chgK.PP = false;
+    if ((k === 'P' || k === 'PP') && v) { chgK.star = true; chgK.read = true; if (chgP && chgP !== '1P') chgP = '1P'; }
+    if (k === 'star' && v) chgK.read = true; // star on -> read on (everywhere)
+    render();
+  }
+  function chgAskApply() { if (!condSelected().length || !chgList().length) return; condConfirm = true; render(); }
+  function chgApply() {
+    const s = condSelected();
+    condConfirm = false;
+    if (!s.length) { render(); return; }
+    const snap = {
+      items: s.map(r => ({ id: r.id, priority: r.priority, folders: (r.folders || []).slice(), starMark: !!r.starMark, readMark: !!r.readMark })),
+      nowId: settings.nowId, nowUpdated: settings.nowUpdated, n: s.length
+    };
+    const now = Date.now();
+    s.forEach(r => {
+      const before = folderListOf(r.folders).slice();
+      let pr = r.priority || 3;
+      let fl = before.slice();
+      if (chgP) { const res = resolvePriorityChoice(parsePriorityChoice(chgP), pr, fl, true); pr = res.priority; fl = res.folders; }
+      ['PP', 'P', 'Praveen', 'B+'].forEach(t => {
+        if (!(t in chgK) || chgK[t] === fl.includes(t)) return;
+        if (chgK[t] && (t === 'P' || t === 'PP')) pr = 1;
+        fl = applyTagToggle(fl, t, true);
+      });
+      if (chgP && chgP !== '1P') {
+        // The chosen priority wins: P / PP can only stay on 1P.
+        fl = fl.filter(f => f !== 'P' && f !== 'PP');
+        const base = isPChoice(chgP) ? P_CHOICES[chgP] : parseInt(chgP, 10);
+        pr = base;
+        if (chgP === '1' || chgP === '2') fl = fl.filter(f => f !== 'Priority');
+      }
+      if (!fl.length) fl = ['General'];
+      r.priority = pr;
+      r.folders = fl;
+      markForNewPTags(r, before, fl);
+      if ('star' in chgK) r.starMark = chgK.star;
+      if ('read' in chgK) r.readMark = chgK.read;
+      r.updated = now; r.version = (r.version || 1) + 1;
+      logChange(r.id, r.title);
+    });
+    if ('now' in chgK) {
+      const ids = new Set(s.map(r => r.id));
+      if (!chgK.now && settings.nowId && ids.has(settings.nowId)) {
+        settings = Object.assign(cleanSettings(settings), { nowId: null, nowUpdated: now });
+      } else if (chgK.now && !(settings.nowId && ids.has(settings.nowId))) {
+        // Only one reminder can be NOW: it goes to the first one selected.
+        settings = Object.assign(cleanSettings(settings), { nowId: s[0].id, nowUpdated: now });
+      }
+    }
+    save();
+    selectedIds.clear();
+    chgP = null; chgK = {}; chgSig = '';
+    condUndo = snap;
+    clearTimeout(condUndoTimer);
+    condUndoTimer = setTimeout(() => { condUndo = null; render(); }, 10000);
+    render();
+  }
+  function chgUndoNow() {
+    if (!condUndo) return;
+    const u = condUndo, now = Date.now();
+    const byId = new Map(reminders.map(x => [x.id, x]));
+    u.items.forEach(it => {
+      const r = byId.get(it.id);
+      if (!r) return;
+      r.priority = it.priority; r.folders = it.folders.slice();
+      r.starMark = it.starMark; r.readMark = it.readMark;
+      r.updated = now; r.version = (r.version || 1) + 1;
+    });
+    settings = Object.assign(cleanSettings(settings), { nowId: u.nowId, nowUpdated: now });
+    condUndo = null; clearTimeout(condUndoTimer);
+    save(); render();
+  }
+  function condBtn(state, attrs, label) {
+    return `<button type="button" class="cond-btn ${state === true ? 'on' : state === 'mixed' ? 'mixed' : ''}" ${attrs} aria-pressed="${state === true}">${label}</button>`;
+  }
+  function condSeg(label, val, opts, which) {
+    return `<span class="cond-seg"><span>${label}</span>${opts.map(([k, l]) => `<button type="button" class="${val === k ? 'on' : ''}" data-cond-status="${which}" data-cond-val="${k}" aria-pressed="${val === k}">${l}</button>`).join('')}</span>`;
+  }
+  function renderCondPanel() {
+    chgSyncSig();
+    const undoBar = condUndo ? `<div class="cond-hint" style="text-align:center; margin:0 0 12px;">Changed ${condUndo.n} reminder${condUndo.n === 1 ? '' : 's'} &middot; <button type="button" class="cond-small" data-chg-undo="1">Undo</button></div>` : '';
+    if (!condPanelOpen) {
+      return `${undoBar}<div class="cond-panel"><div class="cond-head"><b>Select by condition</b><button type="button" class="cond-small" data-cond-open="1">Show &#9660;</button></div></div>${renderChgPanel()}`;
+    }
+    const m = condMatches().length;
+    const onL = COND_TM.filter(([k]) => condOn.has(k)).map(([, l]) => l);
+    const offL = COND_TM.filter(([k]) => !condOn.has(k)).map(([, l]) => l);
+    return `${undoBar}
+      <div class="cond-panel">
+        <div class="cond-head"><b>Select by condition</b>
+          <span class="cond-row"><button type="button" class="cond-small" data-cond-reset="1">Reset</button><button type="button" class="cond-small" data-cond-open="0">Hide &#9650;</button></span></div>
+        <p class="cond-lab">Priority (any of these)</p>
+        <div class="cond-row">${COND_PRI.map(p => condBtn(condPri.includes(p), `data-cond-pri="${p}"`, p)).join('')}</div>
+        <p class="cond-lab">Tags and marks (red = has it, white = doesn't have it)</p>
+        <div class="cond-row">${COND_TM.map(([k, l]) => condBtn(condOn.has(k), `data-cond-tm="${k}"`, l)).join('')}</div>
+        <p class="cond-lab">Status</p>
+        <div>${condSeg('Checked', condChk, [['any', 'Both'], ['no', 'Unchecked'], ['yes', 'Checked']], 'chk')}${condSeg('Due', condDue, [['any', 'Both'], ['yes', 'Due now'], ['no', 'Upcoming']], 'due')}</div>
+        <p class="cond-hint">Finds: <b>${condPri.length ? condPri.join(' or ') : 'any priority'}</b>${onL.length ? ' with ' + onL.join(', ') : ''} &middot; without ${offL.join(', ')}</p>
+        <div class="cond-row" style="margin-top:10px;">
+          <button type="button" class="cond-go" data-cond-select="0" style="background:var(--select); color:#fff;">Select ${m} matching</button>
+          <button type="button" class="cond-go" data-cond-select="1" style="background:var(--select-soft); color:var(--select);">+ Add ${m} to selection</button>
+          ${selectedIds.size ? `<button type="button" class="cond-small" data-cond-clear="1">Clear selection (${selectedIds.size})</button>` : ''}
+        </div>
+      </div>
+      ${renderChgPanel()}`;
+  }
+  function renderChgPanel() {
+    if (!selectedIds.size) return '';
+    const n = condSelected().length;
+    const p = chgP || chgCurP();
+    const list = chgList();
+    return `
+      <div class="cond-panel chg">
+        <div class="cond-head"><b>Change ${n} selected</b><span style="font-size:11.5px; color:#085041;">Red = will have it &middot; white = won't</span></div>
+        <p class="cond-lab">Set priority to</p>
+        <div class="cond-row">${COND_PRI.map(x => condBtn(p === x, `data-chg-p="${x}"`, x)).join('')}</div>
+        <p class="cond-lab">Tags and marks</p>
+        <div class="cond-row">${COND_TM.map(([k, l]) => condBtn(chgTarget(k), `data-chg-k="${k}"`, l)).join('')}</div>
+        <div class="cond-row" style="margin-top:10px;">
+          <button type="button" class="cond-go" data-chg-apply="1" style="background:var(--ember); color:#fff; ${list.length ? '' : 'opacity:0.5;'}">Apply</button>
+          <span style="font-size:12px; color:#085041;">${list.length ? escapeHtml(list.join(', ')) : 'Tap what you want to change'}</span>
+        </div>
+      </div>`;
+  }
+  function renderCondConfirm() {
+    const s = condSelected(), list = chgList();
+    if (!s.length || !list.length) { condConfirm = false; return ''; }
+    const losesP = chgP && chgP !== '1P' && s.some(r => condHas(r, 'P') || condHas(r, 'PP'));
+    const nowMany = chgK.now === true && s.length > 1;
+    return `
+      <div class="alarm-overlay">
+        <div class="alarm-card">
+          <div class="alarm-glyph">?</div>
+          <p class="alarm-title" style="font-size:24px; font-weight:700; margin:6px 0 4px;">Are you sure?</p>
+          <p class="alarm-time" style="font-size:16px;">Change <b>${s.length} reminder${s.length === 1 ? '' : 's'}</b>: ${escapeHtml(list.join(', '))}</p>
+          ${losesP ? `<p class="alarm-time" style="font-size:14px;">P and PP come off (only 1P can have them).</p>` : ''}
+          ${chgP === '1' && s.some(r => condKeyOf(r) === '1P') ? `<p class="alarm-time" style="font-size:14px;">1P &rarr; 1 also takes off the Priority folder.</p>` : ''}
+          ${nowMany ? `<p class="alarm-time" style="font-size:14px;">Only one reminder can be NOW: it goes to the first one.</p>` : ''}
+          <div class="alarm-actions">
+            <button class="alarm-done-btn" data-chg-yes="1" style="background:var(--ember);">Yes, change ${s.length}</button>
+            <button class="alarm-dismiss-btn" data-chg-no="1">Cancel</button>
+          </div>
+        </div>
+      </div>`;
+  }
+
   /* =========================================================
      RENDER
      ========================================================= */
@@ -4741,6 +4996,7 @@
       ${!viewingTrash && !viewingFolders && !viewingChangeHistory ? renderDashboardStats() + nowBarHtml(true) : ''}
       ${!viewingFolders ? renderSyncStatus() : ''}
       ${showSettings ? renderSettings() : ''}
+      ${selectMode && !viewingTrash && !viewingFolders && !viewingChangeHistory ? renderCondPanel() : ''}
 
       ${viewingTrash ? renderTrashView() : (viewingFolders ? renderFoldersView() : (viewingChangeHistory ? renderChangeHistoryView() : (visibleCount ? `
       ${showSearchBar ? `
@@ -4785,6 +5041,7 @@
       ${pendingGroupDown ? renderGroupDownConfirm() : ''}
       ${pendingGroupUnmark ? renderGroupUnmarkConfirm() : ''}
       ${listOpenId ? renderListPopup() : ''}
+      ${condConfirm ? renderCondConfirm() : ''}
     `;
 
     // Nothing on screen changed → leave the page alone entirely. Most
@@ -5930,7 +6187,20 @@
   delegate('[data-read-tab-reset]', () => { readTabStartOver(); readStartOver(); });
   delegate('[data-now-set]', el => setNow(el.dataset.nowSet));
   delegate('[data-now-jump]', el => jumpToNow(el.dataset.nowJump));
-  delegate('#show-more-btn', () => { listLimit += LIST_PAGE; render(); });
+  delegate('[data-cond-pri]', el => condTogglePri(el.dataset.condPri));
+  delegate('[data-cond-tm]', el => condToggleTM(el.dataset.condTm));
+  delegate('[data-cond-status]', el => condSetStatus(el.dataset.condStatus, el.dataset.condVal));
+  delegate('[data-cond-reset]', () => condReset());
+  delegate('[data-cond-open]', el => { condPanelOpen = el.dataset.condOpen === '1'; render(); });
+  delegate('[data-cond-select]', el => condSelectMatching(el.dataset.condSelect === '1'));
+  delegate('[data-cond-clear]', () => { selectedIds.clear(); render(); });
+  delegate('[data-chg-p]', el => chgSetP(el.dataset.chgP));
+  delegate('[data-chg-k]', el => chgToggleK(el.dataset.chgK));
+  delegate('[data-chg-apply]', () => chgAskApply());
+  delegate('[data-chg-yes]', () => chgApply());
+  delegate('[data-chg-no]', () => { condConfirm = false; render(); });
+  delegate('[data-chg-undo]', () => chgUndoNow());
+  delegate('#show-more-btn',() => { listLimit += LIST_PAGE; render(); });
   delegate('[data-popup-mode]', el => setPopupMode(el.dataset.popupMode));
   delegate('[data-group-filter]', el => setGroupFilter(el.dataset.groupFilter));
   delegate('[data-group-ra]', () => setGroupRA(true));
