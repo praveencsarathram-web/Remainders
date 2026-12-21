@@ -1027,7 +1027,7 @@
   // ⭐ replaced the ✕ tab (the ✕ button on each row still works as before).
   // The ✕ tab was removed (the ✕ button on each row still works). A device
   // that still has 'x' saved falls back to All (see cleanSettings).
-  const GROUP_FILTERS = ['all', 'one', 'star', 'voice'];
+  const GROUP_FILTERS = ['all', 'one', 'x', 'star', 'voice'];
   const GROUP_FILTER_LABELS = { all: 'All', one: '1', x: '\u2715', star: '\u2b50', voice: '\ud83d\udd0a' };
   function groupTabIsMarkList() { const f = settings.groupFilter; return f === 'voice' || f === 'star'; }
   let settings = { popupMode: 'all', popupModeUpdated: 0, groupFilter: 'all', groupFilterUpdated: 0, nowId: null, nowUpdated: 0 };
@@ -1570,8 +1570,8 @@
   const READ_TAB_DONE_KEY = 'reminders_read_tab_done_v1';
   let readTabMode = readLoad(READ_TAB_KEY, false) === true;
   let readTabDone = (() => { const o = readLoad(READ_TAB_DONE_KEY, {}) || {}; const out = {};
-    ['all', 'one', 'star', 'voice'].forEach(f => { out[f] = new Set(Array.isArray(o[f]) ? o[f] : []); }); return out; })();
-  const readTabLap = { all: 1, one: 1, star: 1, voice: 1 };
+    ['all', 'one', 'x', 'star', 'voice'].forEach(f => { out[f] = new Set(Array.isArray(o[f]) ? o[f] : []); }); return out; })();
+  const readTabLap = { all: 1, one: 1, x: 1, star: 1, voice: 1 };
   let readCurrentTab = null;
   function readTabNow() { const f = settings.groupFilter || 'all'; return readTabDone[f] ? f : 'all'; }
   function readTabLabel(f) { return GROUP_FILTER_LABELS[f] || f; }
@@ -1840,7 +1840,7 @@
   }
   function popupReadHtml(inGroup) {
     const on = readIsOn();
-    return `<div style="display:flex; justify-content:center; align-items:center; gap:8px; flex-wrap:wrap; margin-top:8px;"><button type="button" class="popup-read-tg ${on ? 'on' : ''}" id="popup-read-toggle" title="${on ? 'Stop reading aloud' : 'Start Read aloud'}">${on ? '&#9632; Stop' : '&#9654; Read'}</button>${inGroup ? `<button type="button" class="read-speed" data-read-tab-reset="1" title="Start the selected tab again from 1">&#8634; Start over</button>` : ''}</div>${inGroup ? unmarkRowHtml(true) : ''}
+    return `<div style="display:flex; justify-content:center; align-items:center; gap:8px; flex-wrap:wrap; margin-top:8px;"><button type="button" class="popup-read-tg ${on ? 'on' : ''}" id="popup-read-toggle" title="${on ? 'Stop reading aloud' : 'Start Read aloud'}">${on ? '&#9632; Stop' : '&#9654; Read'}</button>${inGroup ? `<button type="button" class="read-speed" data-read-tab-reset="1" title="Start the selected tab again from 1">&#8634; Start over</button>` : ''}</div>
       <p class="popup-read-status">${escapeHtml(readStatusText())}</p>`;
   }
   function renderReadPanel() {
@@ -1855,7 +1855,6 @@
         <button class="read-speed ${readAuto ? 'on' : ''}" data-read-auto="1">On</button>
         <button class="read-speed ${!readAuto ? 'on' : ''}" data-read-auto="0">Off</button>
       </div>
-      <div style="margin-bottom:12px;">${unmarkRowHtml(false)}</div>
       <p class="read-lab">Speed</p>
       <div style="display:flex; gap:5px; margin-bottom:12px;">
         ${[['Slow', 0.8], ['Normal', 1], ['Fast', 1.3]].map(([l, v]) => `<button class="read-speed ${readSpeed === v ? 'on' : ''}" data-read-speed="${v}">${l}</button>`).join('')}
@@ -3824,7 +3823,7 @@
     const r = reminders.find(r => r.id === id);
     if (r) { r.when = new Date(Date.now() + minutes * 60000).toISOString(); r.suppressedUntil = null; r.updated = Date.now(); r.version = (r.version || 1) + 1; logChange(r.id, r.title); save(); }
     alarmQueue = alarmQueue.filter(qid => qid !== id); if (lockedAlarmId === id) lockedAlarmId = null;
-    groupHold.delete(id); // snoozed → no group break needed
+    if (r && r.groupHoldUntil) { r.groupHoldUntil = null; save(); } // snoozed → no group break needed
     dropFromFolderRun(id); render();
   }
   function snoozeCurrentAbsolute(id, hour) {
@@ -3832,7 +3831,7 @@
     const r = reminders.find(r => r.id === id);
     if (r) { r.when = nextOccurrenceISO(hour); r.suppressedUntil = null; r.updated = Date.now(); r.version = (r.version || 1) + 1; logChange(r.id, r.title); save(); }
     alarmQueue = alarmQueue.filter(qid => qid !== id); if (lockedAlarmId === id) lockedAlarmId = null;
-    groupHold.delete(id); // snoozed → no group break needed
+    if (r && r.groupHoldUntil) { r.groupHoldUntil = null; save(); } // snoozed → no group break needed
     dropFromFolderRun(id); render();
   }
   /* ---------------- Group popup ----------------
@@ -3847,7 +3846,17 @@
   const GROUP_SIZE = 10;
   const GROUP_HOLD_MS = 5 * 60000;
   let groupIds = null;            // the reminders in the group on screen
-  const groupHold = new Map();    // id → time it may rejoin a group
+  // The 5-minute group break lives on the reminder (groupHoldUntil), so it
+  // syncs to every device. Looked up through a small cache for speed.
+  let _holdCache = { rev: -1, arr: null, map: null };
+  function groupHoldUntil(id) {
+    if (_holdCache.rev !== dataRevision || _holdCache.arr !== reminders) {
+      const m = new Map();
+      reminders.forEach(r => { if (r.groupHoldUntil) m.set(r.id, r.groupHoldUntil); });
+      _holdCache = { rev: dataRevision, arr: reminders, map: m };
+    }
+    return _holdCache.map.get(id) || 0;
+  }
   let groupUndo = null;           // last group action, for "Previous"
   let groupRegular = false;       // regular popup walking this group's list
   let groupEditId = null;         // group row being edited (Edit button)
@@ -3895,10 +3904,11 @@
     return alarmQueue;
   }
   function groupPool() { return groupPoolFor(settings.groupFilter || 'all'); }
-  function isGroupHeld(id) { return (groupHold.get(id) || 0) > Date.now(); }
+  function isGroupHeld(id) { return groupHoldUntil(id) > Date.now(); }
   function groupEligibleIds() {
     const byId = new Map(reminders.map(x => [x.id, x]));
-    return groupPool().filter(id => !isGroupHeld(id) && byId.has(id) && groupFilterMatches(byId.get(id)));
+    const xTab = settings.groupFilter === 'x';
+    return groupPool().filter(id => (xTab || !isGroupHeld(id)) && byId.has(id) && groupFilterMatches(byId.get(id)));
   }
   // Keeps the current group as-is (minus anything snoozed, deleted or
   // no longer allowed); builds the next 10 only when it's empty.
@@ -4016,11 +4026,10 @@
     groupUndo = {
       items: ids.map(id => {
         const r = byId.get(id);
-        return r ? { id, when: r.when, suppressedUntil: r.suppressedUntil, done: r.done, completedAt: r.completedAt, priority: r.priority, folders: (r.folders || []).slice(), groupFirst: r.groupFirst || null, starMark: !!r.starMark, readMark: !!r.readMark } : null;
+        return r ? { id, when: r.when, suppressedUntil: r.suppressedUntil, done: r.done, completedAt: r.completedAt, priority: r.priority, folders: (r.folders || []).slice(), groupFirst: r.groupFirst || null, groupHoldUntil: r.groupHoldUntil || null, starMark: !!r.starMark, readMark: !!r.readMark } : null;
       }).filter(Boolean),
       alarmQueue: alarmQueue.slice(),
       groupIds: groupIds ? groupIds.slice() : null,
-      holds: new Map(groupHold),
       groupRegular
     };
   }
@@ -4028,13 +4037,17 @@
   // popup, shows in the ✕ tab) and gives it a 5-minute break. In the ✕
   // tab (unmark = true, after "Are you sure?"): removes the mark instead,
   // same 5-minute break, then it rejoins the normal group order.
+  // ✕ in All / 1 / ⭐ / 🔊: marks it — shows in the ✕ tab at once, and is
+  // out of the other tabs for 5 minutes (synced to every device).
+  // ✕ in the ✕ tab (unmark = true): takes it off the ✕ tab straight away.
   function removeFromGroup(id, unmark) {
     snapGroup([id]);
-    groupHold.set(id, Date.now() + GROUP_HOLD_MS);
     const rm = reminders.find(x => x.id === id);
     if (rm) {
-      rm.groupFirst = unmark ? null : Date.now();
+      if (unmark) rm.groupFirst = null;
+      else { rm.groupFirst = Date.now(); rm.groupHoldUntil = Date.now() + GROUP_HOLD_MS; }
       rm.updated = Date.now(); rm.version = (rm.version || 1) + 1;
+      logChange(rm.id, rm.title);
       save();
     }
     if (groupIds) groupIds = groupIds.filter(x => x !== id);
@@ -4054,7 +4067,7 @@
       if (settings.groupFilter !== 'x') r.groupFirst = null; // ✕ tab keeps the mark
       r.updated = Date.now(); r.version = (r.version || 1) + 1;
       logChange(r.id, r.title);
-      groupHold.delete(id);
+      r.groupHoldUntil = null;
     });
     save();
     alarmQueue = alarmQueue.filter(id => !ids.includes(id));
@@ -4077,7 +4090,7 @@
     if (settings.groupFilter !== 'x') r.groupFirst = null;
     r.updated = Date.now(); r.version = (r.version || 1) + 1;
     logChange(r.id, r.title);
-    groupHold.delete(id);
+    r.groupHoldUntil = null;
     save();
     alarmQueue = alarmQueue.filter(x => x !== id);
     if (groupIds) groupIds = groupIds.filter(x => x !== id);
@@ -4248,13 +4261,13 @@
       r.done = s.done; r.completedAt = s.completedAt;
       r.priority = s.priority; r.folders = s.folders.slice();
       r.groupFirst = s.groupFirst || null;
+      r.groupHoldUntil = s.groupHoldUntil || null;
       r.starMark = !!s.starMark; r.readMark = !!s.readMark;
       r.updated = Date.now(); r.version = (r.version || 1) + 1;
     });
     if (u.items.length) save();
     alarmQueue = u.alarmQueue.filter(id => byId.has(id));
     checkDue(true); // re-sorts and re-adds anything that qualifies
-    groupHold.clear(); u.holds.forEach((v, k) => groupHold.set(k, v));
     { const pool = groupPool(); groupIds = u.groupIds ? u.groupIds.filter(id => pool.includes(id)) : null; }
     if (groupIds && !groupIds.length) groupIds = null;
     groupRegular = u.groupRegular;
@@ -4300,8 +4313,7 @@
             </span>
           </span>
           <span style="flex:0 0 auto; display:flex; flex-direction:column; align-items:center; gap:6px;">
-            <button data-group-remove="${r.id}" title="Out of this group (back in 5 min)" aria-label="Out of this group" style="border:none; background:#fde8e8; color:#c62828; border-radius:8px; width:32px; height:30px; font-size:15px; cursor:pointer;">&#10005;</button>
-            ${gfNow === 'x' ? `<button data-group-unmark-ask="${r.id}" title="Remove from the ✕ list (rejoins the normal group in 5 min)" style="border:1px solid #1D9E75; background:var(--card); color:#0F6E56; border-radius:8px; padding:3px 6px; font-size:11px; font-weight:600; cursor:pointer; font-family:inherit;">Remove</button>` : ''}
+            <button ${gfNow === 'x' ? `data-group-unmark="${r.id}" title="Take off the ✕ tab" aria-label="Take off the ✕ tab"` : `data-group-remove="${r.id}" title="Mark ✕: shows in the ✕ tab now, back in the other tabs after 5 min" aria-label="Mark ✕"`} style="border:none; background:#fde8e8; color:#c62828; border-radius:8px; width:32px; height:30px; font-size:15px; cursor:pointer;">&#10005;</button>
             <button data-group-edit="${r.id}" title="Edit this reminder" style="border:1px solid var(--line); background:var(--card); color:var(--ink); border-radius:8px; padding:3px 6px; font-size:11px; font-weight:600; cursor:pointer; font-family:inherit; width:100%;">Edit</button>
             ${listBtnHtml(r, 'row')}
             <button data-group-delete-ask="${r.id}" title="Delete this reminder (moves to Trash)" aria-label="Delete reminder" style="border:1px solid #f3b4b4; background:var(--card); color:#c62828; border-radius:8px; padding:3px 6px; font-size:11px; font-weight:600; cursor:pointer; font-family:inherit;">Delete</button>
@@ -6260,6 +6272,7 @@
   delegate('[data-group-snooze]', el => snoozeGroup(parseInt(el.dataset.groupSnooze, 10)));
   // ✕: out of this group for 5 minutes (in the ✕ tab it keeps its mark).
   delegate('[data-group-remove]', el => removeFromGroup(el.dataset.groupRemove));
+  delegate('[data-group-unmark]', el => removeFromGroup(el.dataset.groupUnmark, true));
   // Remove (✕ tab only): "Are you sure?", then the ✕ mark is removed.
   delegate('[data-group-unmark-ask]', el => { pendingGroupUnmark = el.dataset.groupUnmarkAsk; render(); });
   delegate('#confirm-group-unmark-btn', () => { const id = pendingGroupUnmark; pendingGroupUnmark = null; if (id) removeFromGroup(id, true); else render(); });
