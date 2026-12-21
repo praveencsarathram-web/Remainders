@@ -3279,7 +3279,6 @@
       if (pendingDeleteIds.has(r.id)) {
         r.trashed = true;
         r.trashedAt = now;
-        r.groupFirst = null;
         r.updated = now;
         r.version = (r.version || 1) + 1;
       }
@@ -4064,7 +4063,6 @@
       const r = byId.get(id);
       if (!r) return;
       r.when = when; r.suppressedUntil = null;
-      if (settings.groupFilter !== 'x') r.groupFirst = null; // ✕ tab keeps the mark
       r.updated = Date.now(); r.version = (r.version || 1) + 1;
       logChange(r.id, r.title);
       r.groupHoldUntil = null;
@@ -4085,9 +4083,6 @@
     snapGroup([id]);
     r.when = whenISO || new Date(Date.now() + minutes * 60000).toISOString();
     r.suppressedUntil = null; r.done = false; r.completedAt = null;
-    // Snoozed in All / 1 → mark cleared. Snoozed in the ✕ tab → mark kept,
-    // so it comes back to the ✕ list when it's due again.
-    if (settings.groupFilter !== 'x') r.groupFirst = null;
     r.updated = Date.now(); r.version = (r.version || 1) + 1;
     logChange(r.id, r.title);
     r.groupHoldUntil = null;
@@ -4149,7 +4144,6 @@
     if (!fl.length) fl = ['General'];
     r.priority = pr;
     r.folders = fl;
-    r.groupFirst = null; // dealt with in the group → mark cleared
     r.updated = Date.now(); r.version = (r.version || 1) + 1;
     logChange(r.id, r.title);
     if (batch) return;
