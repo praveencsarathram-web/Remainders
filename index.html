@@ -536,6 +536,10 @@
   .starmark-btn { border:1.5px solid #c9a227; background:#fff; color:#b8901a; border-radius:12px; padding:2px 9px;
     font-size:12px; cursor:pointer; font-family:inherit; flex-shrink:0; line-height:1.4; }
   .starmark-btn.on { background:#f5c518; border-color:#c9a227; color:#000; }
+  /* ↑ Move up inside the same priority (synced); the number is the level */
+  .up-btn { border:1.5px solid #0F6E56; background:#fff; color:#0F6E56; border-radius:12px; padding:2px 9px; font-size:12px; font-weight:700;
+    cursor:pointer; font-family:inherit; flex-shrink:0; line-height:1.4; min-width:44px; white-space:nowrap; }
+  .up-btn.on { background:var(--ember); border-color:var(--ember); color:#04342C; }
   .ra-star { background:#f5c518; color:#000; }
   .read-chips-off { opacity:0.35; pointer-events:none; }
   /* RA tab in the group popup */
@@ -1279,6 +1283,45 @@
     if (wide) return `<button type="button" class="starmark-btn ${on ? 'on' : ''}" data-star-mark="${r.id}" aria-pressed="${on}" style="width:100%; padding:7px; border-radius:8px; margin-bottom:6px; font-weight:700;">${on ? '&#11088; Star reminder (tap to unmark)' : '&#11088; Mark as star'}</button>`;
     return `<button type="button" class="starmark-btn ${on ? 'on' : ''}" data-star-mark="${r.id}" title="${on ? 'Unmark star' : 'Star (shows in the \u2b50 tab)'}" aria-pressed="${on}">&#11088;</button>`;
   }
+  /* ---- ↑ Move up (order inside the same priority) ----
+     upLevel = the level used for sorting (starts at 0, no limits either way).
+     upTaps  = ↑ taps since the last snooze; they count from the next snooze,
+               so nothing moves under your finger.
+     upKey   = the priority (PP, P, 1P, 1 ...) the level belongs to. Any
+               change of priority resets the level to 0.
+     Snooze after ↑: level goes up by the taps. Snooze without ↑: down 1. */
+  function upValid(r) { return r.upKey === queueRank(r); }
+  function upSortLevel(r) { return upValid(r) ? (r.upLevel || 0) : 0; }
+  function upShownLevel(r) { return upValid(r) ? (r.upLevel || 0) + (r.upTaps || 0) : 0; }
+  function upTapped(r) { return upValid(r) && (r.upTaps || 0) > 0; }
+  // Highest priority first, then highest ↑ level.
+  function rankCmp(a, b) { return (queueRank(a) - queueRank(b)) || (upSortLevel(b) - upSortLevel(a)); }
+  function upReset(r) { r.upLevel = 0; r.upTaps = 0; r.upKey = queueRank(r); }
+  // Runs on every save, so a priority change from any screen resets the level.
+  function upNormalize() { reminders.forEach(r => { if (r.upKey !== undefined && !upValid(r)) upReset(r); }); }
+  function upNoteSnooze(r) {
+    if (!upValid(r)) upReset(r);
+    r.upLevel = (r.upLevel || 0) + ((r.upTaps || 0) > 0 ? r.upTaps : -1);
+    r.upTaps = 0;
+  }
+  function upTap(id, src) {
+    const r = reminders.find(x => x.id === id);
+    if (!r) return;
+    if (src === 'group') snapGroup([id]);                          // "Previous" undoes the tap
+    else if (src === 'alarm') lastAlarmUndo = snapshotForUndo(id);
+    if (!upValid(r)) upReset(r);
+    r.upTaps = (r.upTaps || 0) + 1;
+    r.updated = Date.now(); r.version = (r.version || 1) + 1;
+    logChange(r.id, r.title);
+    save();
+    render();
+  }
+  function upBtnHtml(r, src) {
+    const on = upTapped(r), n = upShownLevel(r);
+    const wide = src === 'alarm';
+    const title = `Move up within the same priority (level ${n})`;
+    return `<button type="button" class="up-btn ${on ? 'on' : ''}" data-up="${r.id}" data-up-src="${src}" title="${title}" aria-label="${title}"${wide ? ' style="width:100%; padding:7px; border-radius:8px; margin-bottom:6px;"' : ''}>&#8593; ${wide ? 'Move up &middot; level ' : ''}${n}</button>`;
+  }
   function readKeyOf(r) { return r.id + '@' + (r.when || ''); }
   // Read aloud follows the Popups setting (All / Except Praveen / Only
   // Praveen). P and PP reminders are always read, whatever the setting.
@@ -1312,7 +1355,7 @@
   function readDueLive(r) { return !r.trashed && !r.done && r.when && isDue(r); }
   function readPriorityPool(level) {
     return reminders.filter(r => readDueLive(r) && (level === 'pp' ? inFolder(r, 'PP') : (inFolder(r, 'P') && !inFolder(r, 'PP'))))
-      .sort((a, b) => parseTime(a.when) - parseTime(b.when));
+      .sort((a, b) => (upSortLevel(b) - upSortLevel(a)) || parseTime(a.when) - parseTime(b.when));
   }
   function readLevel() {
     if (readPriorityPool('pp').length) return 'pp';
@@ -1588,7 +1631,7 @@
     const list = groupPoolFor(f).map(id => byId.get(id))
       .filter(r => r && !r.trashed && !r.done && r.when && isDue(r) && groupFilterMatches(r));
     settings.groupFilter = keep;
-    return list.sort((a, b) => (queueRank(a) - queueRank(b)) || (parseTime(a.when) - parseTime(b.when)));
+    return list.sort((a, b) => rankCmp(a, b) || (parseTime(a.when) - parseTime(b.when)));
   }
   function setReadTabMode(on) { readTabMode = !!on; readSaveKey(READ_TAB_KEY, readTabMode); render(); }
   /* ---- Read this tab = read this page ----
@@ -1977,6 +2020,7 @@
   function save() {
     allSynced = false;
     enforceTagRules(reminders, folders);
+    upNormalize();
     pruneAlarmQueue();
     pruneFolderRun();
     saveLocal();
@@ -2496,7 +2540,7 @@
     const r = reminders.find(r => r.id === id);
     if (!r) return;
     r.when = new Date(Date.now() + minutes * 60000).toISOString();
-    r.suppressedUntil = null; r.done = false; r.completedAt = null;
+    r.suppressedUntil = null; upNoteSnooze(r); r.done = false; r.completedAt = null;
     r.updated = Date.now(); r.version = (r.version || 1) + 1; logChange(r.id, r.title);
    
     save();
@@ -2507,7 +2551,7 @@
     if (!r) return;
     // Counts from the current time, not the old due time.
     r.when = new Date(Date.now() + 24 * 60 * 60000).toISOString();
-    r.suppressedUntil = null; r.done = false; r.completedAt = null;
+    r.suppressedUntil = null; upNoteSnooze(r); r.done = false; r.completedAt = null;
     r.updated = Date.now(); r.version = (r.version || 1) + 1; logChange(r.id, r.title);
     save();
     render();
@@ -2517,7 +2561,7 @@
     if (!r) return;
     // Counts from the current time, not the old due time.
     r.when = new Date(Date.now() + 48 * 60 * 60000).toISOString();
-    r.suppressedUntil = null; r.done = false; r.completedAt = null;
+    r.suppressedUntil = null; upNoteSnooze(r); r.done = false; r.completedAt = null;
     r.updated = Date.now(); r.version = (r.version || 1) + 1; logChange(r.id, r.title);
     save();
     render();
@@ -2533,7 +2577,7 @@
     if (daysUntilSunday === 0) daysUntilSunday = 7;
     candidate.setDate(candidate.getDate() + daysUntilSunday);
     r.when = candidate.toISOString();
-    r.suppressedUntil = null; r.done = false; r.completedAt = null;
+    r.suppressedUntil = null; upNoteSnooze(r); r.done = false; r.completedAt = null;
     r.updated = Date.now(); r.version = (r.version || 1) + 1; logChange(r.id, r.title);
     save();
     render();
@@ -2542,7 +2586,7 @@
     const r = reminders.find(r => r.id === id);
     if (!r) return;
     r.when = nextOccurrenceISO(hour);
-    r.suppressedUntil = null; r.done = false; r.completedAt = null;
+    r.suppressedUntil = null; upNoteSnooze(r); r.done = false; r.completedAt = null;
     r.updated = Date.now(); r.version = (r.version || 1) + 1; logChange(r.id, r.title);
    
     save();
@@ -2584,7 +2628,7 @@
     const { ids, target } = pendingBulkSnooze;
     pendingBulkSnooze = null;
     const set = new Set(ids);
-    reminders.forEach(r => { if (set.has(r.id)) { r.when = target; r.suppressedUntil = null; r.done = false; r.completedAt = null; r.updated = Date.now(); r.version = (r.version || 1) + 1; logChange(r.id, r.title); } });
+    reminders.forEach(r => { if (set.has(r.id)) { r.when = target; r.suppressedUntil = null; upNoteSnooze(r); r.done = false; r.completedAt = null; r.updated = Date.now(); r.version = (r.version || 1) + 1; logChange(r.id, r.title); } });
     save(); selectMode = false; selectedIds.clear(); liveBulkTime = null; bulkFolders = []; bulkBarExpanded = false; render();
   }
   function cancelBulkSnooze() { pendingBulkSnooze = null; render(); }
@@ -3226,17 +3270,17 @@
   }
   function applyBulkSnooze(minutes) {
     const target = new Date(Date.now() + minutes * 60000).toISOString();
-    reminders.forEach(r => { if (selectedIds.has(r.id)) { r.when = target; r.suppressedUntil = null; r.done = false; r.completedAt = null; r.updated = Date.now(); r.version = (r.version || 1) + 1; logChange(r.id, r.title); } });
+    reminders.forEach(r => { if (selectedIds.has(r.id)) { r.when = target; r.suppressedUntil = null; upNoteSnooze(r); r.done = false; r.completedAt = null; r.updated = Date.now(); r.version = (r.version || 1) + 1; logChange(r.id, r.title); } });
     save(); selectMode = false; selectedIds.clear(); liveBulkTime = null; bulkFolders = []; bulkBarExpanded = false; render();
   }
   function applyBulkSnoozeAbsolute(hour) {
     const target = nextOccurrenceISO(hour);
-    reminders.forEach(r => { if (selectedIds.has(r.id)) { r.when = target; r.suppressedUntil = null; r.done = false; r.completedAt = null; r.updated = Date.now(); r.version = (r.version || 1) + 1; logChange(r.id, r.title); } });
+    reminders.forEach(r => { if (selectedIds.has(r.id)) { r.when = target; r.suppressedUntil = null; upNoteSnooze(r); r.done = false; r.completedAt = null; r.updated = Date.now(); r.version = (r.version || 1) + 1; logChange(r.id, r.title); } });
     save(); selectMode = false; selectedIds.clear(); liveBulkTime = null; bulkFolders = []; bulkBarExpanded = false; render();
   }
   function applyBulkTime(iso) {
     if (!iso) return;
-    reminders.forEach(r => { if (selectedIds.has(r.id)) { r.when = new Date(iso).toISOString(); r.suppressedUntil = null; r.done = false; r.completedAt = null; r.updated = Date.now(); r.version = (r.version || 1) + 1; logChange(r.id, r.title); } });
+    reminders.forEach(r => { if (selectedIds.has(r.id)) { r.when = new Date(iso).toISOString(); r.suppressedUntil = null; upNoteSnooze(r); r.done = false; r.completedAt = null; r.updated = Date.now(); r.version = (r.version || 1) + 1; logChange(r.id, r.title); } });
     save(); selectMode = false; selectedIds.clear(); liveBulkTime = null; bulkFolders = []; bulkBarExpanded = false; render();
   }
   function applyBulkFolders() {
@@ -3748,15 +3792,15 @@
       }
     });
     // Order: see queueRank(). Within each group, oldest due first.
-    const popupRank = queueRank;
     const byId = new Map(reminders.map(r => [r.id, r]));
     alarmQueue.sort((idA, idB) => {
       const a = byId.get(idA);
       const b = byId.get(idB);
       if (!a || !b) return 0;
-      // Within each level (PP, P, 1P, 1, 2P, 2 … 5): 🔊 marked first,
+      // Within each priority (PP, P, 1P, 1, 2P, 2 … 5): highest ↑ level
+      // first; on the same level 🔊 marked first,
       // then ✕ marked, then the rest — each oldest due first.
-      return (popupRank(a) - popupRank(b))
+      return rankCmp(a, b)
         || ((b.readMark ? 1 : 0) - (a.readMark ? 1 : 0))
         || ((b.groupFirst ? 1 : 0) - (a.groupFirst ? 1 : 0))
         || (parseTime(a.when) - parseTime(b.when));
@@ -3787,7 +3831,7 @@
     if (!r) return null;
     return {
       id,
-      when: r.when,
+      when: r.when, upLevel: r.upLevel, upTaps: r.upTaps, upKey: r.upKey,
       suppressedUntil: r.suppressedUntil,
       done: r.done,
       completedAt: r.completedAt,
@@ -3802,7 +3846,7 @@
     const u = lastAlarmUndo;
     const r = reminders.find(r => r.id === u.id);
     if (r) {
-      r.when = u.when;
+      r.when = u.when; r.upLevel = u.upLevel; r.upTaps = u.upTaps; r.upKey = u.upKey;
       r.suppressedUntil = u.suppressedUntil;
       r.done = u.done;
       r.completedAt = u.completedAt;
@@ -3820,7 +3864,7 @@
   function snoozeCurrent(id, minutes) {
     lastAlarmUndo = snapshotForUndo(id);
     const r = reminders.find(r => r.id === id);
-    if (r) { r.when = new Date(Date.now() + minutes * 60000).toISOString(); r.suppressedUntil = null; r.updated = Date.now(); r.version = (r.version || 1) + 1; logChange(r.id, r.title); save(); }
+    if (r) { r.when = new Date(Date.now() + minutes * 60000).toISOString(); r.suppressedUntil = null; upNoteSnooze(r); r.updated = Date.now(); r.version = (r.version || 1) + 1; logChange(r.id, r.title); save(); }
     alarmQueue = alarmQueue.filter(qid => qid !== id); if (lockedAlarmId === id) lockedAlarmId = null;
     if (r && r.groupHoldUntil) { r.groupHoldUntil = null; save(); } // snoozed → no group break needed
     dropFromFolderRun(id); render();
@@ -3828,7 +3872,7 @@
   function snoozeCurrentAbsolute(id, hour) {
     lastAlarmUndo = snapshotForUndo(id);
     const r = reminders.find(r => r.id === id);
-    if (r) { r.when = nextOccurrenceISO(hour); r.suppressedUntil = null; r.updated = Date.now(); r.version = (r.version || 1) + 1; logChange(r.id, r.title); save(); }
+    if (r) { r.when = nextOccurrenceISO(hour); r.suppressedUntil = null; upNoteSnooze(r); r.updated = Date.now(); r.version = (r.version || 1) + 1; logChange(r.id, r.title); save(); }
     alarmQueue = alarmQueue.filter(qid => qid !== id); if (lockedAlarmId === id) lockedAlarmId = null;
     if (r && r.groupHoldUntil) { r.groupHoldUntil = null; save(); } // snoozed → no group break needed
     dropFromFolderRun(id); render();
@@ -3883,7 +3927,7 @@
       const own = groupOwnPoolFor(f), extra = groupDuePPandP().filter(id => !own.includes(id));
       const byId = new Map(reminders.map(x => [x.id, x]));
       return own.concat(extra).sort((a, b) => { const ra = byId.get(a), rb = byId.get(b);
-        return (queueRank(ra) - queueRank(rb)) || (parseTime(ra.when) - parseTime(rb.when)); });
+        return rankCmp(ra, rb) || (parseTime(ra.when) - parseTime(rb.when)); });
     }
     return groupOwnPoolFor(f);
   }
@@ -3891,13 +3935,13 @@
     if (f === 'star') {
       // Due ⭐ reminders of any priority; follows the Popups setting like Read aloud.
       return reminders.filter(r => r.starMark && !r.trashed && !r.done && r.when && isDue(r) && readModeAllows(r))
-        .sort((a, b) => (queueRank(a) - queueRank(b)) || (parseTime(a.when) - parseTime(b.when)))
+        .sort((a, b) => rankCmp(a, b) || (parseTime(a.when) - parseTime(b.when)))
         .map(r => r.id);
     }
     if (f === 'voice') {
       // Follows the Popups setting like Read aloud (P / PP always shown).
       return reminders.filter(r => r.readMark && !r.trashed && !r.done && r.when && isDue(r) && readModeAllows(r))
-        .sort((a, b) => (queueRank(a) - queueRank(b)) || (parseTime(a.when) - parseTime(b.when)))
+        .sort((a, b) => rankCmp(a, b) || (parseTime(a.when) - parseTime(b.when)))
         .map(r => r.id);
     }
     return alarmQueue;
@@ -3927,8 +3971,8 @@
      row is gone, the next 10 come in by themselves. */
   let groupPage = null;      // { f, ids, firstKey, lastKey }
   let groupKeptThisPass = false;
-  function groupKey(r) { return [queueRank(r), parseTime(r.when), r.id]; }
-  function groupKeyCmp(a, b) { return (a[0] - b[0]) || (a[1] - b[1]) || (a[2] < b[2] ? -1 : a[2] > b[2] ? 1 : 0); }
+  function groupKey(r) { return [queueRank(r), -upSortLevel(r), parseTime(r.when), r.id]; }
+  function groupKeyCmp(a, b) { return (a[0] - b[0]) || (a[1] - b[1]) || (a[2] - b[2]) || (a[3] < b[3] ? -1 : a[3] > b[3] ? 1 : 0); }
   // The tab's whole order: PP oldest first, then P oldest first, then the tab's own order.
   function groupOrdered(includeHidden) {
     const byId = new Map(reminders.map(x => [x.id, x]));
@@ -4025,7 +4069,7 @@
     groupUndo = {
       items: ids.map(id => {
         const r = byId.get(id);
-        return r ? { id, when: r.when, suppressedUntil: r.suppressedUntil, done: r.done, completedAt: r.completedAt, priority: r.priority, folders: (r.folders || []).slice(), groupFirst: r.groupFirst || null, groupHoldUntil: r.groupHoldUntil || null, starMark: !!r.starMark, readMark: !!r.readMark } : null;
+        return r ? { id, when: r.when, upLevel: r.upLevel, upTaps: r.upTaps, upKey: r.upKey, suppressedUntil: r.suppressedUntil, done: r.done, completedAt: r.completedAt, priority: r.priority, folders: (r.folders || []).slice(), groupFirst: r.groupFirst || null, groupHoldUntil: r.groupHoldUntil || null, starMark: !!r.starMark, readMark: !!r.readMark } : null;
       }).filter(Boolean),
       alarmQueue: alarmQueue.slice(),
       groupIds: groupIds ? groupIds.slice() : null,
@@ -4062,7 +4106,7 @@
     ids.forEach(id => {
       const r = byId.get(id);
       if (!r) return;
-      r.when = when; r.suppressedUntil = null;
+      r.when = when; r.suppressedUntil = null; upNoteSnooze(r);
       r.updated = Date.now(); r.version = (r.version || 1) + 1;
       logChange(r.id, r.title);
       r.groupHoldUntil = null;
@@ -4082,7 +4126,7 @@
     if (!r) return;
     snapGroup([id]);
     r.when = whenISO || new Date(Date.now() + minutes * 60000).toISOString();
-    r.suppressedUntil = null; r.done = false; r.completedAt = null;
+    r.suppressedUntil = null; upNoteSnooze(r); r.done = false; r.completedAt = null;
     r.updated = Date.now(); r.version = (r.version || 1) + 1;
     logChange(r.id, r.title);
     r.groupHoldUntil = null;
@@ -4251,7 +4295,7 @@
     u.items.forEach(s => {
       const r = byId.get(s.id);
       if (!r) return;
-      r.when = s.when; r.suppressedUntil = s.suppressedUntil;
+      r.when = s.when; r.upLevel = s.upLevel; r.upTaps = s.upTaps; r.upKey = s.upKey; r.suppressedUntil = s.suppressedUntil;
       r.done = s.done; r.completedAt = s.completedAt;
       r.priority = s.priority; r.folders = s.folders.slice();
       r.groupFirst = s.groupFirst || null;
@@ -4295,6 +4339,7 @@
             <span style="display:block; font-size:14px; ${base === 1 ? 'color:#FF0000;' : ''} ${reminderTitleStyle(r)} overflow-wrap:anywhere;">${escapeHtml(r.title)}${nowTagHtml(r.id)}${raLabel || ''}</span>
             <span style="display:block; font-size:11.5px; color:var(--muted);">Was due ${fmtTime(r.when)}${tagLine}${r.groupFirst ? ' &middot; \u2715 marked' : ''}</span>
             <span style="display:flex; gap:6px; margin-top:6px; flex-wrap:wrap;">
+              ${upBtnHtml(r, 'group')}
               ${readMarkBtnHtml(r)}
               ${starMarkBtnHtml(r, false, true)}
               ${nowBtnHtml(r.id)}
@@ -4496,7 +4541,7 @@
   function folderRunList(name) {
     return reminders
       .filter(r => !r.trashed && inFolder(r, name))
-      .sort((a, b) => (queueRank(a) - queueRank(b))
+      .sort((a, b) => rankCmp(a, b)
         || ((b.readMark ? 1 : 0) - (a.readMark ? 1 : 0))
         || ((b.groupFirst ? 1 : 0) - (a.groupFirst ? 1 : 0))
         || (timeOrInf(a) - timeOrInf(b)));
@@ -4573,7 +4618,7 @@
   function sortList(list) {
     const copy = [...list];
     if (sortMode === 'priority') {
-      copy.sort((a, b) => (listRank(a) - listRank(b)) || (timeOrInf(a) - timeOrInf(b)));
+      copy.sort((a, b) => rankCmp(a, b) || (timeOrInf(a) - timeOrInf(b)));
     } else if (sortMode === 'folder') {
       copy.sort((a, b) => primaryFolder(a).localeCompare(primaryFolder(b)) || (timeOrInf(a) - timeOrInf(b)) || (listRank(a) - listRank(b)));
     } else {
@@ -4695,7 +4740,7 @@
     condConfirm = false;
     if (!s.length) { render(); return; }
     const snap = {
-      items: s.map(r => ({ id: r.id, priority: r.priority, folders: (r.folders || []).slice(), starMark: !!r.starMark, readMark: !!r.readMark })),
+      items: s.map(r => ({ id: r.id, upLevel: r.upLevel, upTaps: r.upTaps, upKey: r.upKey, priority: r.priority, folders: (r.folders || []).slice(), starMark: !!r.starMark, readMark: !!r.readMark })),
       nowId: settings.nowId, nowUpdated: settings.nowUpdated, n: s.length
     };
     const now = Date.now();
@@ -4749,6 +4794,7 @@
     u.items.forEach(it => {
       const r = byId.get(it.id);
       if (!r) return;
+      r.upLevel = it.upLevel; r.upTaps = it.upTaps; r.upKey = it.upKey;
       r.priority = it.priority; r.folders = it.folders.slice();
       r.starMark = it.starMark; r.readMark = it.readMark;
       r.updated = now; r.version = (r.version || 1) + 1;
@@ -4851,7 +4897,7 @@
     if (folderRun) return 'f:' + folderRun.folder + ':' + (folderRun.ids[0] || '');
     if (popupStyle === 'group' && !groupRegular && groupEditId) return 'ge:' + groupEditId;
     if (popupStyle === 'group' && !groupRegular && groupRA) return 'ra';
-    if (popupStyle === 'group' && !groupRegular) { const f = settings.groupFilter || 'all'; return 'g:' + f + ':' + (groupPage && groupPage.firstKey ? groupPage.firstKey[2] : ''); }
+    if (popupStyle === 'group' && !groupRegular) { const f = settings.groupFilter || 'all'; return 'g:' + f + ':' + (groupPage && groupPage.firstKey ? groupPage.firstKey[3] : ''); }
     return 'r:' + (lockedAlarmId || '');
   }
   function render() {
@@ -5385,6 +5431,7 @@
           </div>
           <div class="quick-snooze-row">
             <span class="priority-label">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span>
+            ${upBtnHtml(r, 'card')}
             <button class="quick-snooze-btn" data-quick-snooze="${r.id}" data-minutes="300">5h</button>
             <button class="quick-snooze-btn" data-quick-snooze-abs="${r.id}" data-hour="4">4 AM</button>
             <button class="quick-snooze-btn" data-quick-snooze-tom="${r.id}">TOM</button>
@@ -5928,6 +5975,7 @@
             ${renderFolderShortcuts('alarm', r.id, r.folders, isP1Alert)}
           </div>
           <p class="snooze-label">Snooze for</p>
+          ${upBtnHtml(r, 'alarm')}
           ${nowBtnHtml(r.id, true)}
           <button type="button" class="readmark-btn ${r.readMark ? 'on' : ''}" data-read-mark="${r.id}" aria-pressed="${!!r.readMark}" style="width:100%; padding:7px; border-radius:8px; margin-bottom:6px; font-weight:700;">${r.readMark ? '&#128266; Marked for Read aloud (tap to unmark)' : '&#128266; Mark for Read aloud'}</button>
           ${starMarkBtnHtml(r, true)}
@@ -6191,6 +6239,7 @@
   delegate('[data-read-tab]', el => setReadTabMode(el.dataset.readTab === '1'));
   delegate('[data-read-tab-pick]', el => setGroupFilter(el.dataset.readTabPick));
   delegate('[data-read-tab-reset]', () => { readTabStartOver(); readStartOver(); });
+  delegate('[data-up]', el => upTap(el.dataset.up, el.dataset.upSrc));
   delegate('[data-now-set]', el => setNow(el.dataset.nowSet));
   delegate('[data-now-jump]', el => jumpToNow(el.dataset.nowJump));
   delegate('[data-cond-pri]', el => condTogglePri(el.dataset.condPri));
