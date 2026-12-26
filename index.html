@@ -1013,8 +1013,22 @@
     const textColor = active ? '#ffffff' : color;
     return `<button class="priority-filter-chip ${is2P ? 'priority-filter-chip-2p' : ''} ${active ? 'active' : ''}" style="border-color:${color}; background:${bg}; color:${textColor};" data-p="${p}" data-filter-priority="${p}" title="${is2P ? 'Filter to Priority ' + base + ' in the Priority folder' : 'Filter to priority ' + p}"></button>`;
   }
+  // Folder "Pop up" marks reminders due now without touching their time.
+  // The mark ends by itself as soon as the time changes (any snooze).
+  function forcedDue(r) { return !!(r && r.forceDueAt && r.when && r.forceDueWhen === r.when); }
+  function dueTimeOf(r) {
+    const t = parseTime(r.when);
+    if (forcedDue(r)) return isNaN(t) ? r.forceDueAt : Math.min(t, r.forceDueAt);
+    return t;
+  }
+  // An edit that leaves the time as it was (to the minute) keeps "due now".
+  function keepForcedIfSameTime(r, wasForced, oldWhen) {
+    if (!wasForced || !r.when) return;
+    if (Math.floor(parseTime(r.when) / 60000) === Math.floor(parseTime(oldWhen) / 60000)) r.forceDueWhen = r.when;
+  }
   function isDue(r) {
     if (!r.when) return false;
+    if (forcedDue(r)) return true;
     const t = parseTime(r.when);
     return !isNaN(t) && t <= Date.now();
   }
@@ -1032,8 +1046,8 @@
   // The ✕ tab was removed (the ✕ button on each row still works). A device
   // that still has 'x' saved falls back to All (see cleanSettings).
   // Tabs: 1P (internally 'all'), 1, 2P, 2, 3, 4, 5, Folder, ✕. A saved ⭐ / 🔊 tab falls back to 1P.
-  const GROUP_FILTERS = ['all', 'one', '2p', '2', '3', '4', '5', 'fold', 'x'];
-  const GROUP_FILTER_LABELS = { all: '1P', one: '1', '2p': '2P', '2': '2', '3': '3', '4': '4', '5': '5', fold: 'Folder', x: '\u2715', star: '\u2b50', voice: '\ud83d\udd0a' };
+  const GROUP_FILTERS = ['all', 'one', '2p', '2', '3', '4', '5', 'any', 'fold', 'x'];
+  const GROUP_FILTER_LABELS = { all: '1P', one: '1', any: 'All', '2p': '2P', '2': '2', '3': '3', '4': '4', '5': '5', fold: 'Folder', x: '\u2715', star: '\u2b50', voice: '\ud83d\udd0a' };
   function groupTabIsMarkList() { return false; } // no ⭐ / 🔊 tabs any more
   let settings = { popupMode: 'all', popupModeUpdated: 0, groupFilter: 'all', groupFilterUpdated: 0, nowId: null, nowUpdated: 0,
                   groupFolder: 'General', groupFolderUpdated: 0, groupSort: {}, groupSortUpdated: 0 };
@@ -1082,6 +1096,7 @@
     if (f === '2') return String(priorityKey(r.priority, r.folders)) === '2';
     if (f === '3' || f === '4' || f === '5') return (r.priority || 3) === Number(f); // with or without Priority
     if (f === 'fold') return folderListOf(r.folders).includes(settings.groupFolder || 'General');
+    if (f === 'any') return true; // All: every due reminder, priorities 1-5
     // 1P tab (internally still 'all'): only priority 1 in the Priority folder.
     return String(priorityKey(r.priority, r.folders)) === '1P';
   }
@@ -2055,7 +2070,7 @@
       const r = byId.get(id);
       if (!r || !r.when || r.trashed) return false;
       if (!popupAllowed(r)) return false;
-      const due = parseTime(r.when);
+      const due = dueTimeOf(r);
       if (isNaN(due) || due > now) return false;
       if (r.suppressedUntil === r.when) return false;
       if (r.done && (r.completedAt || 0) >= due) return false;
@@ -2750,7 +2765,9 @@
     if (r) {
       const trimmed = title.trim();
       if (trimmed) r.title = trimmed;
+      const wasForced = forcedDue(r), oldWhen = r.when;
       r.when = whenValue ? new Date(whenValue).toISOString() : null;
+      keepForcedIfSameTime(r, wasForced, oldWhen);
       if (liveEditPriority) r.priority = liveEditPriority;
       if (liveEditFolders) { markForNewPTags(r, r.folders, liveEditFolders); r.folders = liveEditFolders; }
       r.suppressedUntil = null;
@@ -3546,7 +3563,9 @@
     if (r && titleEl && timeEl) {
       const trimmed = titleEl.value.trim();
       if (trimmed) r.title = trimmed;
+      const wasForced = forcedDue(r), oldWhen = r.when;
       r.when = timeEl.value ? new Date(timeEl.value).toISOString() : null;
+      keepForcedIfSameTime(r, wasForced, oldWhen);
       if (alarmEditPriority) r.priority = alarmEditPriority;
       if (alarmEditFolders) { const nf = alarmEditFolders.length ? alarmEditFolders : ['General']; markForNewPTags(r, r.folders, nf); r.folders = nf; }
       r.suppressedUntil = null;
@@ -3823,7 +3842,7 @@
       // pushing its time into the future actually stops the alerts.
       if (r.trashed) return;
       if (!r.when) return;
-      const due = parseTime(r.when);
+      const due = dueTimeOf(r);
       if (isNaN(due) || due > now) return;
       if (r.suppressedUntil === r.when) return;
       // Checked off after it became due → it's handled; don't pop it up.
@@ -3848,7 +3867,7 @@
       // then ✕ marked, then the rest — each oldest due first.
       return rankCmp(a, b)
         || ((b.groupFirst ? 1 : 0) - (a.groupFirst ? 1 : 0))
-        || (parseTime(a.when) - parseTime(b.when));
+        || (dueTimeOf(a) - dueTimeOf(b));
     });
     // During a folder popup run nothing from outside interrupts — not even
     // a beep. Anything that came due waits silently in the normal queue.
@@ -3989,7 +4008,7 @@
         .sort((a, b) => rankCmp(a, b) || (parseTime(a.when) - parseTime(b.when)))
         .map(r => r.id);
     }
-    if (['2p', '2', '3', '4', '5', 'fold'].includes(f)) return groupDueAllIds();
+    if (['2p', '2', '3', '4', '5', 'any', 'fold'].includes(f)) return groupDueAllIds();
     return alarmQueue;
   }
   // Every due reminder (priorities 1-5) that isn't snoozed, checked or
@@ -4029,9 +4048,9 @@
   // higher ↑ level, then ✕ marked, then oldest due.
   function groupKey(r) {
     if (groupSortOf(settings.groupFilter || 'all') === 'regular')
-      return [queueRank(r), -upSortLevel(r), r.groupFirst ? 0 : 1, parseTime(r.when), r.id];
+      return [queueRank(r), -upSortLevel(r), r.groupFirst ? 0 : 1, dueTimeOf(r), r.id];
     const fl = folderListOf(r.folders);
-    return [fl.includes('PP') ? 0 : fl.includes('P') ? 1 : 2, 0, 0, parseTime(r.when), r.id];
+    return [fl.includes('PP') ? 0 : fl.includes('P') ? 1 : 2, 0, 0, dueTimeOf(r), r.id];
   }
   function groupKeyCmp(a, b) { return (a[0] - b[0]) || (a[1] - b[1]) || (a[2] - b[2]) || (a[3] - b[3]) || (a[4] < b[4] ? -1 : a[4] > b[4] ? 1 : 0); }
   // The tab's whole order: PP oldest first, then P oldest first, then the tab's own order.
@@ -4130,7 +4149,7 @@
     groupUndo = {
       items: ids.map(id => {
         const r = byId.get(id);
-        return r ? { id, when: r.when, upLevel: r.upLevel, upTaps: r.upTaps, upKey: r.upKey, suppressedUntil: r.suppressedUntil, done: r.done, completedAt: r.completedAt, priority: r.priority, folders: (r.folders || []).slice(), groupFirst: r.groupFirst || null, groupHoldUntil: r.groupHoldUntil || null, starMark: !!r.starMark, readMark: !!r.readMark } : null;
+        return r ? { id, when: r.when, upLevel: r.upLevel, upTaps: r.upTaps, upKey: r.upKey, suppressedUntil: r.suppressedUntil, done: r.done, completedAt: r.completedAt, priority: r.priority, folders: (r.folders || []).slice(), groupFirst: r.groupFirst || null, groupHoldUntil: r.groupHoldUntil || null, starMark: !!r.starMark, readMark: !!r.readMark, forceDueAt: r.forceDueAt || null, forceDueWhen: r.forceDueWhen || null } : null;
       }).filter(Boolean),
       alarmQueue: alarmQueue.slice(),
       groupIds: groupIds ? groupIds.slice() : null,
@@ -4338,7 +4357,7 @@
       </div>`;
   }
   function editFromGroup(id) {
-    if (!alarmQueue.includes(id) && !((groupRA || groupTabIsMarkList()) && reminders.some(x => x.id === id && !x.trashed))) return;
+    if (!reminders.some(x => x.id === id && !x.trashed)) return; // any tab, any priority
     groupEditId = id;
     lockedAlarmId = id;
     editFromAlarm(id);
@@ -4361,6 +4380,7 @@
       r.groupFirst = s.groupFirst || null;
       r.groupHoldUntil = s.groupHoldUntil || null;
       r.starMark = !!s.starMark; r.readMark = !!s.readMark;
+      r.forceDueAt = s.forceDueAt || null; r.forceDueWhen = s.forceDueWhen || null;
       r.updated = Date.now(); r.version = (r.version || 1) + 1;
     });
     if (u.items.length) save();
@@ -4397,7 +4417,7 @@
           <span style="flex:0 0 auto; min-width:34px; height:28px; margin-top:2px; border-radius:14px; border:2px solid ${isTag ? TAG_BLUE_FILL : color}; color:${color}; ${isTag ? `background:${TAG_BLUE_SOFT};` : ''} font-size:12px; font-weight:700; display:flex; align-items:center; justify-content:center; padding:0 4px;">${escapeHtml(label)}</span>
           <span style="flex:1; min-width:0;">
             <span style="display:block; font-size:14px; ${base === 1 ? 'color:#FF0000;' : ''} ${reminderTitleStyle(r)} overflow-wrap:anywhere;">${escapeHtml(r.title)}${nowTagHtml(r.id)}${raLabel || ''}</span>
-            <span style="display:block; font-size:11.5px; color:var(--muted);">Was due ${fmtTime(r.when)}${tagLine}${r.groupFirst ? ' &middot; \u2715 marked' : ''}</span>
+            <span style="display:block; font-size:11.5px; color:var(--muted);">${forcedDue(r) ? 'Made due from folder &middot; set for ' : 'Was due '}${fmtTime(r.when)}${tagLine}${r.groupFirst ? ' &middot; \u2715 marked' : ''}</span>
             <span style="display:flex; gap:6px; margin-top:6px; flex-wrap:wrap;">
               ${upBtnHtml(r, 'group')}
               ${readMarkBtnHtml(r)}
@@ -4480,7 +4500,7 @@
     const segBtn = (mode, label) => `<button data-group-sort="${mode}" aria-pressed="${sortNow === mode}" style="border:none; border-left:${mode === 'due' ? '1px solid var(--line)' : 'none'}; background:${sortNow === mode ? 'var(--ember)' : '#fff'}; color:${sortNow === mode ? '#fff' : '#000'}; padding:4px 14px; font-size:12px; font-weight:600; cursor:pointer; font-family:inherit;">${label}</button>`;
     const badge = `<div style="background:var(--soft, #eef6f3); border-radius:10px; padding:4px; flex:1 1 100%;">
         <div style="display:flex; gap:3px;">${['all', 'one', '2p', '2', '3', '4', '5'].map(f => tabBtn(f)).join('')}</div>
-        <div style="display:flex; gap:3px; margin-top:3px;">${tabBtn('fold', 2.4)}${tabBtn('x')}<button data-group-ra="1" title="What Read aloud is reading" style="flex:1; border:none; border-radius:8px; padding:7px 0; font-size:13px; font-weight:700; cursor:pointer; font-family:inherit; background:${groupRA ? 'var(--ember)' : 'transparent'}; color:${groupRA ? '#ffffff' : 'var(--muted)'};">RA${readRunning ? ' &#128266;' : ''}</button></div>
+        <div style="display:flex; gap:3px; margin-top:3px;">${tabBtn('any')}${tabBtn('fold', 2.4)}${tabBtn('x')}<button data-group-ra="1" title="What Read aloud is reading" style="flex:1; border:none; border-radius:8px; padding:7px 0; font-size:13px; font-weight:700; cursor:pointer; font-family:inherit; background:${groupRA ? 'var(--ember)' : 'transparent'}; color:${groupRA ? '#ffffff' : 'var(--muted)'};">RA${readRunning ? ' &#128266;' : ''}</button></div>
       </div>
       ${!groupRA && gfNow === 'fold' && groupFolderOpen ? `<div style="flex:1 1 100%; display:flex; flex-wrap:wrap; gap:5px; justify-content:center; border:1px solid var(--line); border-radius:10px; padding:8px; background:#fff; margin-top:6px;">${folders.map(fo => `<button data-group-folder="${escapeHtml(fo)}" style="border:1.5px solid ${fo === settings.groupFolder ? 'var(--ember)' : 'var(--line)'}; background:${fo === settings.groupFolder ? 'var(--ember)' : '#fff'}; color:${fo === settings.groupFolder ? '#fff' : '#000'}; border-radius:14px; padding:4px 11px; font-size:12px; font-weight:600; cursor:pointer; font-family:inherit;">${escapeHtml(fo)}</button>`).join('')}</div>` : ''}
       ${!groupRA ? `<div style="flex:1 1 100%; display:flex; justify-content:center; align-items:center; gap:8px; margin-top:8px;"><span style="font-size:12px; color:var(--muted);">Sort</span><span style="display:inline-flex; border:1px solid var(--line); border-radius:14px; overflow:hidden;">${segBtn('regular', 'Regular')}${segBtn('due', 'Due')}</span></div>` : ''}`;
@@ -4556,7 +4576,11 @@
     // While the group popup (or its edit / regular walk) is up, keep its page.
     if (popupStyle === 'group' && !folderRun && alarmQueue.length) groupKeptThisPass = true;
     if (folderRun) return folderRun.ids.length ? renderAlarm() : '';
-    if (!alarmQueue.length) { groupRegular = false; return ''; }
+    // The Group popup also opens for reminders made due from a folder's
+    // "Pop up" (any priority), even when no priority 1 is due.
+    const forcedLive = popupStyle === 'group' && reminders.some(x => !x.trashed && !x.done && forcedDue(x) && readModeAllows(x));
+    if (!alarmQueue.length && !forcedLive) { groupRegular = false; return ''; }
+    if (!alarmQueue.length) groupRegular = false;
     if (popupStyle === 'group') {
       // Switched to regular: the normal regular popup over the full due
       // list, in priority order. "Back to group" returns to the same group.
@@ -4564,7 +4588,7 @@
       if (groupEditId) {
         // Edit screen for one group row; if it was deleted or snoozed
         // elsewhere meanwhile, just go back to the group.
-        if (alarmEditing && (alarmQueue.includes(groupEditId) || ((groupRA || groupTabIsMarkList()) && reminders.some(x => x.id === groupEditId && !x.trashed)))) { lockedAlarmId = groupEditId; return renderAlarm(); }
+        if (alarmEditing && reminders.some(x => x.id === groupEditId && !x.trashed)) { lockedAlarmId = groupEditId; return renderAlarm(); } // any tab, any priority
         groupEditId = null; alarmEditing = false; alarmEditFolders = null;
       }
       return renderGroupAlarm();
@@ -4621,6 +4645,50 @@
       render();
       return;
     }
+    folderRunNote = '';
+    folderRunPausedAsk = null;
+    folderDueAsk = name; // "Make N reminders in <folder> due now?"
+    render();
+  }
+  let folderDueAsk = null;
+  function folderDueCandidates(name) {
+    return reminders.filter(r => !r.trashed && !r.done && r.when && inFolder(r, name));
+  }
+  function folderMakeDue(name) {
+    folderDueAsk = null;
+    const list = folderDueCandidates(name);
+    if (!list.length) { startFolderRunOld(name); return; }
+    if (editingId) { editingId = null; liveEditTitle = null; liveEditTime = null; liveEditPriority = null; liveEditFolders = null; editAnchorTime = null; }
+    const now = Date.now();
+    list.forEach(r => {
+      if (isDue(r) && !forcedDue(r)) return; // already due: leave it as it is
+      r.forceDueAt = now; r.forceDueWhen = r.when; r.suppressedUntil = null;
+      r.updated = now; r.version = (r.version || 1) + 1;
+      logChange(r.id, r.title);
+    });
+    alertsPaused = false;
+    save();
+    checkDue(true);
+    // Then the folder's own popup, one by one as before, until you close
+    // it; only after that does the normal popup come back.
+    startFolderRunOld(name);
+  }
+  function renderFolderDueAsk() {
+    const n = folderDueCandidates(folderDueAsk).length;
+    return `
+      <div class="alarm-overlay">
+        <div class="alarm-card">
+          <div class="alarm-glyph">&#128276;</div>
+          <p class="alarm-title" style="font-size:22px; font-weight:700; margin:6px 0 4px;">Make ${n} reminder${n === 1 ? '' : 's'} in ${escapeHtml(folderDueAsk)} due now?</p>
+          <p class="alarm-time" style="font-size:14px;">Unchecked reminders only. Each keeps its own time; snoozing it ends the "due now". Then the folder pops up one by one; your normal popup comes back when you close it.</p>
+          <div class="alarm-actions">
+            <button class="alarm-done-btn" id="folder-due-yes" style="background:var(--ember);">${n ? `Yes, make ${n} due and pop up` : 'Pop up'}</button>
+            <button class="alarm-dismiss-btn" id="folder-due-no">Cancel</button>
+          </div>
+        </div>
+      </div>`;
+  }
+  function startFolderRunOld(name) {
     folderRunNote = '';
     folderRunPausedAsk = null;
     // An inline edit left open elsewhere would hide every popup.
@@ -5160,6 +5228,7 @@
       ${pendingGroupUnmark ? renderGroupUnmarkConfirm() : ''}
       ${listOpenId ? renderListPopup() : ''}
       ${condConfirm ? renderCondConfirm() : ''}
+      ${folderDueAsk ? renderFolderDueAsk() : ''}
     `;
 
     // Nothing on screen changed → leave the page alone entirely. Most
@@ -5809,7 +5878,7 @@
             </div>
             ${(count || f !== 'General') ? `
             <div style="display:flex; flex-direction:column; gap:6px;">
-              ${count ? `<button class="edit-btn" style="background:var(--ember); color:#ffffff;" data-folder-popup="${escapeHtml(f)}" title="Pop up every reminder in this folder, by priority">&#128276; Pop up (${count})</button>` : ''}
+              ${count ? `<button class="edit-btn" style="background:var(--ember); color:#ffffff;" data-folder-popup="${escapeHtml(f)}" title="Make every unchecked reminder in this folder due now">&#128276; Pop up (${count})</button>` : ''}
               ${f !== 'General' ? `
               <button class="edit-btn" data-edit-folder="${escapeHtml(f)}">Rename</button>
               <button class="edit-btn" style="background:var(--ember-soft); color:var(--ember);" data-delete-folder="${escapeHtml(f)}">Delete</button>` : ''}
@@ -6022,7 +6091,7 @@
           ${popupReadHtml()}
           <p class="alarm-title" style="font-size:22px; font-weight:700; color:${isP1Alert ? '#FF0000' : PRIORITY_META[priority]}; margin-bottom:10px;">Priority ${priority}</p>
           <p class="alarm-title" style="margin-top:-6px; ${reminderTitleStyle(r)}">${escapeHtml(r.title)}${nowTagHtml(r.id)}</p>
-          <p class="alarm-time">${!r.when ? 'No time set' : (isDue(r) ? 'Was due ' : 'Due ') + fmtTime(r.when) + (isDue(r) ? '' : ' &middot; upcoming')}</p>
+          <p class="alarm-time">${!r.when ? 'No time set' : (forcedDue(r) ? 'Made due from folder &middot; set for ' : isDue(r) ? 'Was due ' : 'Due ') + fmtTime(r.when) + (isDue(r) ? '' : ' &middot; upcoming')}</p>
           <div class="alarm-actions" style="margin-bottom:14px;">
             <button class="alarm-dismiss-btn" id="alarm-edit" data-alarm-id="${displayId}" style="flex:1;">Edit</button>
             <button class="alarm-dismiss-btn" id="alarm-delete" data-alarm-id="${displayId}" style="flex:1;">Delete</button>
@@ -6354,6 +6423,8 @@
   delegate('[data-voice-input-target]', el => (() => startVoiceInput(el.dataset.voiceInputTarget))());
   delegate('[data-delete-folder]', el => (() => requestDeleteFolder(el.dataset.deleteFolder))());
   delegate('[data-folder-popup]', el => startFolderRun(el.dataset.folderPopup));
+  delegate('#folder-due-yes', () => folderMakeDue(folderDueAsk));
+  delegate('#folder-due-no', () => { folderDueAsk = null; render(); });
   delegate('[data-delete-remove-folder]', el => removePendingFromFolder(decodeURIComponent(el.dataset.deleteRemoveFolder)));
   delegate('#regular-to-group', () => setPopupStyle('group'));
   delegate('#group-to-regular', () => { groupRegular = true; lockedAlarmId = null; lastAlarmUndo = null; render(); });
