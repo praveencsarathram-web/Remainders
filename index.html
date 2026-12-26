@@ -1032,7 +1032,7 @@
   // The ✕ tab was removed (the ✕ button on each row still works). A device
   // that still has 'x' saved falls back to All (see cleanSettings).
   const GROUP_FILTERS = ['all', 'one', 'x']; // ⭐ and 🔊 tabs removed; a saved one falls back to All
-  const GROUP_FILTER_LABELS = { all: 'All', one: '1', x: '\u2715', star: '\u2b50', voice: '\ud83d\udd0a' };
+  const GROUP_FILTER_LABELS = { all: '1P', one: '1', x: '\u2715', star: '\u2b50', voice: '\ud83d\udd0a' };
   function groupTabIsMarkList() { return false; } // no ⭐ / 🔊 tabs any more
   let settings = { popupMode: 'all', popupModeUpdated: 0, groupFilter: 'all', groupFilterUpdated: 0, nowId: null, nowUpdated: 0 };
   function cleanSettings(s) {
@@ -1054,7 +1054,7 @@
              nowId: nw.nowId, nowUpdated: nw.nowUpdated };
   }
   function groupFilterMatches(r) {
-    // Due PP and P are on top of every tab (All, 1, ✕, ⭐, 🔊).
+    // Due PP and P are on top of every tab (1P, 1, ✕).
     if (inFolder(r, 'PP') || inFolder(r, 'P')) return true;
     const f = settings.groupFilter || 'all';
     if (f === 'x') return !!r.groupFirst;
@@ -1064,7 +1064,8 @@
       const fl = folderListOf(r.folders);
       return (r.priority || 3) === 1 && !fl.includes('PP') && !fl.includes('P') && !fl.includes('Priority');
     }
-    return true;
+    // 1P tab (internally still 'all'): only priority 1 in the Priority folder.
+    return String(priorityKey(r.priority, r.folders)) === '1P';
   }
   // RA tab in the group popup: what Read aloud is reading + the last 9 it
   // read. Chosen per device (not synced, unlike All / 1 / ✕).
@@ -3972,7 +3973,9 @@
      row is gone, the next 10 come in by themselves. */
   let groupPage = null;      // { f, ids, firstKey, lastKey }
   let groupKeptThisPass = false;
-  function groupKey(r) { return [queueRank(r), -upSortLevel(r), parseTime(r.when), r.id]; }
+  // Group popup order (every tab): PP, then P, then everything else —
+  // each by due time, oldest first. ↑ and priority don't change it here.
+  function groupKey(r) { const fl = folderListOf(r.folders); return [fl.includes('PP') ? 0 : fl.includes('P') ? 1 : 2, 0, parseTime(r.when), r.id]; }
   function groupKeyCmp(a, b) { return (a[0] - b[0]) || (a[1] - b[1]) || (a[2] - b[2]) || (a[3] < b[3] ? -1 : a[3] > b[3] ? 1 : 0); }
   // The tab's whole order: PP oldest first, then P oldest first, then the tab's own order.
   function groupOrdered(includeHidden) {
