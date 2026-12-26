@@ -1031,16 +1031,26 @@
   // ⭐ replaced the ✕ tab (the ✕ button on each row still works as before).
   // The ✕ tab was removed (the ✕ button on each row still works). A device
   // that still has 'x' saved falls back to All (see cleanSettings).
-  const GROUP_FILTERS = ['all', 'one', 'x']; // ⭐ and 🔊 tabs removed; a saved one falls back to All
-  const GROUP_FILTER_LABELS = { all: '1P', one: '1', x: '\u2715', star: '\u2b50', voice: '\ud83d\udd0a' };
+  // Tabs: 1P (internally 'all'), 1, 2P, 2, 3, 4, 5, Folder, ✕. A saved ⭐ / 🔊 tab falls back to 1P.
+  const GROUP_FILTERS = ['all', 'one', '2p', '2', '3', '4', '5', 'fold', 'x'];
+  const GROUP_FILTER_LABELS = { all: '1P', one: '1', '2p': '2P', '2': '2', '3': '3', '4': '4', '5': '5', fold: 'Folder', x: '\u2715', star: '\u2b50', voice: '\ud83d\udd0a' };
   function groupTabIsMarkList() { return false; } // no ⭐ / 🔊 tabs any more
-  let settings = { popupMode: 'all', popupModeUpdated: 0, groupFilter: 'all', groupFilterUpdated: 0, nowId: null, nowUpdated: 0 };
+  let settings = { popupMode: 'all', popupModeUpdated: 0, groupFilter: 'all', groupFilterUpdated: 0, nowId: null, nowUpdated: 0,
+                  groupFolder: 'General', groupFolderUpdated: 0, groupSort: {}, groupSortUpdated: 0 };
   function cleanSettings(s) {
     const mode = s && POPUP_MODES.includes(s.popupMode) ? s.popupMode : 'all';
     const gf = s && GROUP_FILTERS.includes(s.groupFilter) ? s.groupFilter : 'all';
     return { popupMode: mode, popupModeUpdated: (s && s.popupModeUpdated) || 0,
              groupFilter: gf, groupFilterUpdated: (s && s.groupFilterUpdated) || 0,
-             nowId: (s && typeof s.nowId === 'string' && s.nowId) ? s.nowId : null, nowUpdated: (s && s.nowUpdated) || 0 };
+             nowId: (s && typeof s.nowId === 'string' && s.nowId) ? s.nowId : null, nowUpdated: (s && s.nowUpdated) || 0,
+             groupFolder: (s && typeof s.groupFolder === 'string' && s.groupFolder) ? s.groupFolder : 'General',
+             groupFolderUpdated: (s && s.groupFolderUpdated) || 0,
+             groupSort: cleanGroupSort(s && s.groupSort), groupSortUpdated: (s && s.groupSortUpdated) || 0 };
+  }
+  function cleanGroupSort(o) {
+    const out = {};
+    if (o && typeof o === 'object') GROUP_FILTERS.forEach(f => { if (o[f] === 'regular') out[f] = 'regular'; });
+    return out;
   }
   // Newest change wins (each setting on its own), so changing it on one
   // device spreads to the others.
@@ -1049,9 +1059,13 @@
     const pm = r.popupModeUpdated > l.popupModeUpdated ? r : l;
     const gf = r.groupFilterUpdated > l.groupFilterUpdated ? r : l;
     const nw = r.nowUpdated > l.nowUpdated ? r : l; // latest NOW wins across devices
+    const fo = r.groupFolderUpdated > l.groupFolderUpdated ? r : l;
+    const so = r.groupSortUpdated > l.groupSortUpdated ? r : l;
     return { popupMode: pm.popupMode, popupModeUpdated: pm.popupModeUpdated,
              groupFilter: gf.groupFilter, groupFilterUpdated: gf.groupFilterUpdated,
-             nowId: nw.nowId, nowUpdated: nw.nowUpdated };
+             nowId: nw.nowId, nowUpdated: nw.nowUpdated,
+             groupFolder: fo.groupFolder, groupFolderUpdated: fo.groupFolderUpdated,
+             groupSort: so.groupSort, groupSortUpdated: so.groupSortUpdated };
   }
   function groupFilterMatches(r) {
     // Due PP and P are on top of every tab (1P, 1, ✕).
@@ -1064,6 +1078,10 @@
       const fl = folderListOf(r.folders);
       return (r.priority || 3) === 1 && !fl.includes('PP') && !fl.includes('P') && !fl.includes('Priority');
     }
+    if (f === '2p') return String(priorityKey(r.priority, r.folders)) === '2P';
+    if (f === '2') return String(priorityKey(r.priority, r.folders)) === '2';
+    if (f === '3' || f === '4' || f === '5') return (r.priority || 3) === Number(f); // with or without Priority
+    if (f === 'fold') return folderListOf(r.folders).includes(settings.groupFolder || 'General');
     // 1P tab (internally still 'all'): only priority 1 in the Priority folder.
     return String(priorityKey(r.priority, r.folders)) === '1P';
   }
@@ -1079,6 +1097,8 @@
   }
   function setGroupFilter(f) {
     // Switching tab always opens the tab at page 1-10.
+    if (f === 'fold' && settings.groupFilter === 'fold' && !groupRA) { groupFolderOpen = !groupFolderOpen; render(); return; }
+    groupFolderOpen = (f === 'fold');
     groupPage = null; // switching tab always opens a fresh first 10
     readPageLast = null; readPageJump = null; readPageResume = null; readPageRound = 1;
     if (groupRA) { groupRA = false; try { localStorage.setItem(GROUP_RA_KEY, '0'); } catch (e) {} if (f === settings.groupFilter) { groupIds = null; render(); return; } }
@@ -1087,6 +1107,28 @@
     groupIds = null; groupUndo = null; // rebuild the group straight away
     save();
     render();
+  }
+  // Folder tab: which folder (synced). Sort per tab: Regular / Due (synced).
+  let groupFolderOpen = false;
+  function groupTabLabel(f) { return f === 'fold' ? 'Folder: ' + (settings.groupFolder || 'General') : (GROUP_FILTER_LABELS[f] || f); }
+  function groupSortOf(f) { return (settings.groupSort || {})[f] === 'regular' ? 'regular' : 'due'; }
+  function setGroupFolder(name) {
+    groupFolderOpen = false;
+    if (!folders.includes(name)) { render(); return; }
+    settings = Object.assign(cleanSettings(settings), { groupFolder: name, groupFolderUpdated: Date.now() });
+    groupPage = null; groupIds = null; groupUndo = null;
+    if (readTabDone.fold) { readTabDone.fold = new Set(); readTabLap.fold = 1; saveReadTabDone(); }
+    readPageLast = null; readPageJump = null; readPageResume = null; readPageRound = 1;
+    save(); render();
+  }
+  function setGroupSort(mode) {
+    const f = settings.groupFilter || 'all';
+    const gs = Object.assign({}, settings.groupSort || {});
+    if (mode === 'regular') gs[f] = 'regular'; else delete gs[f];
+    settings = Object.assign(cleanSettings(settings), { groupSort: gs, groupSortUpdated: Date.now() });
+    groupPage = null; groupIds = null; groupUndo = null; // rebuild the page in the new order
+    readPageLast = null; readPageJump = null; readPageResume = null; readPageRound = 1;
+    save(); render();
   }
   function popupAllowed(r) {
     // Only priority 1 pops up (PP, P, 1P and plain 1). 2P and below never
@@ -1616,11 +1658,11 @@
   const READ_TAB_DONE_KEY = 'reminders_read_tab_done_v1';
   let readTabMode = readLoad(READ_TAB_KEY, false) === true;
   let readTabDone = (() => { const o = readLoad(READ_TAB_DONE_KEY, {}) || {}; const out = {};
-    ['all', 'one', 'x'].forEach(f => { out[f] = new Set(Array.isArray(o[f]) ? o[f] : []); }); return out; })();
-  const readTabLap = { all: 1, one: 1, x: 1, star: 1, voice: 1 };
+    GROUP_FILTERS.forEach(f => { out[f] = new Set(Array.isArray(o[f]) ? o[f] : []); }); return out; })();
+  const readTabLap = {}; GROUP_FILTERS.forEach(f => { readTabLap[f] = 1; });
   let readCurrentTab = null;
   function readTabNow() { const f = settings.groupFilter || 'all'; return readTabDone[f] ? f : 'all'; }
-  function readTabLabel(f) { return GROUP_FILTER_LABELS[f] || f; }
+  function readTabLabel(f) { return groupTabLabel(f); }
   function saveReadTabDone() {
     const live = new Set(reminders.map(readKeyOf)); const o = {};
     Object.keys(readTabDone).forEach(f => { readTabDone[f] = new Set([...readTabDone[f]].filter(k => live.has(k))); o[f] = [...readTabDone[f]]; });
@@ -1633,8 +1675,9 @@
     const byId = new Map(reminders.map(x => [x.id, x]));
     const list = groupPoolFor(f).map(id => byId.get(id))
       .filter(r => r && !r.trashed && !r.done && r.when && isDue(r) && groupFilterMatches(r));
+    list.sort((a, b) => groupKeyCmp(groupKey(a), groupKey(b))); // the tab's own sort (Regular / Due)
     settings.groupFilter = keep;
-    return list.sort((a, b) => rankCmp(a, b) || (parseTime(a.when) - parseTime(b.when)));
+    return list;
   }
   function setReadTabMode(on) { readTabMode = !!on; readSaveKey(READ_TAB_KEY, readTabMode); render(); }
   /* ---- Read this tab = read this page ----
@@ -1893,7 +1936,7 @@
     return `<div class="read-panel">
       <p class="read-lab">Read this tab (same as the Group popup tabs)</p>
       <div style="display:flex; gap:5px; flex-wrap:wrap; margin-bottom:8px;">
-        ${GROUP_FILTERS.map(f => `<button class="read-chip ${readTabNow() === f ? 'on' : ''}" data-read-tab-pick="${f}">${GROUP_FILTER_LABELS[f]}</button>`).join('')}
+        ${GROUP_FILTERS.map(f => `<button class="read-chip ${readTabNow() === f ? 'on' : ''}" data-read-tab-pick="${f}">${escapeHtml(groupTabLabel(f))}</button>`).join('')}
       </div>
       <p style="font-size:11.5px; color:#085041; margin:0 0 12px;">Reads only the selected tab, round and round, and carries on where each tab left off. Due PP and P still cut in first. Follows Popups: <b>${POPUP_MODE_LABELS[settings.popupMode]}</b>.</p>
       <p class="read-lab">Start by itself when any reminder in this tab falls due (due PP and P are read first)</p>
@@ -2211,7 +2254,7 @@
     const h = hist.map(e => e.id + '|' + e.at).sort().join(',');
     const pp = (ppl || []).map(x => x.id + ':' + (x.updated || 0)).sort().join(',');
     const s = cleanSettings(sett);
-    return r + '#' + f + '#' + h + '#' + pp + '#' + s.popupMode + ':' + s.popupModeUpdated + '#' + s.groupFilter + ':' + s.groupFilterUpdated + '#' + (s.nowId || '') + ':' + s.nowUpdated;
+    return r + '#' + f + '#' + h + '#' + pp + '#' + s.popupMode + ':' + s.popupModeUpdated + '#' + s.groupFilter + ':' + s.groupFilterUpdated + '#' + (s.nowId || '') + ':' + s.nowUpdated + '#' + s.groupFolder + ':' + s.groupFolderUpdated + '#' + JSON.stringify(s.groupSort) + ':' + s.groupSortUpdated;
   }
   // People merge: newest edit wins; deleted people are kept as hidden
   // markers so a deletion on one device spreads instead of coming back.
@@ -3946,7 +3989,14 @@
         .sort((a, b) => rankCmp(a, b) || (parseTime(a.when) - parseTime(b.when)))
         .map(r => r.id);
     }
+    if (['2p', '2', '3', '4', '5', 'fold'].includes(f)) return groupDueAllIds();
     return alarmQueue;
+  }
+  // Every due reminder (priorities 1-5) that isn't snoozed, checked or
+  // filtered out by the Popups setting (All / Except Praveen / Only Praveen).
+  function groupDueAllIds() {
+    return reminders.filter(r => !r.trashed && r.when && isDue(r) && r.suppressedUntil !== r.when
+      && !(r.done && (r.completedAt || 0) >= parseTime(r.when)) && readModeAllows(r)).map(r => r.id);
   }
   function groupPool() { return groupPoolFor(settings.groupFilter || 'all'); }
   function isGroupHeld(id) { return groupHoldUntil(id) > Date.now(); }
@@ -3975,8 +4025,15 @@
   let groupKeptThisPass = false;
   // Group popup order (every tab): PP, then P, then everything else —
   // each by due time, oldest first. ↑ and priority don't change it here.
-  function groupKey(r) { const fl = folderListOf(r.folders); return [fl.includes('PP') ? 0 : fl.includes('P') ? 1 : 2, 0, parseTime(r.when), r.id]; }
-  function groupKeyCmp(a, b) { return (a[0] - b[0]) || (a[1] - b[1]) || (a[2] - b[2]) || (a[3] < b[3] ? -1 : a[3] > b[3] ? 1 : 0); }
+  // Regular = the regular popup's order: PP, P, 1P, 1, 2P, 2 … 5, then
+  // higher ↑ level, then ✕ marked, then oldest due.
+  function groupKey(r) {
+    if (groupSortOf(settings.groupFilter || 'all') === 'regular')
+      return [queueRank(r), -upSortLevel(r), r.groupFirst ? 0 : 1, parseTime(r.when), r.id];
+    const fl = folderListOf(r.folders);
+    return [fl.includes('PP') ? 0 : fl.includes('P') ? 1 : 2, 0, 0, parseTime(r.when), r.id];
+  }
+  function groupKeyCmp(a, b) { return (a[0] - b[0]) || (a[1] - b[1]) || (a[2] - b[2]) || (a[3] - b[3]) || (a[4] < b[4] ? -1 : a[4] > b[4] ? 1 : 0); }
   // The tab's whole order: PP oldest first, then P oldest first, then the tab's own order.
   function groupOrdered(includeHidden) {
     const byId = new Map(reminders.map(x => [x.id, x]));
@@ -4415,10 +4472,18 @@
     const countFor = f => { const keep = settings.groupFilter; settings.groupFilter = f;
       const n = groupPoolFor(f).filter(id => byIdAll.has(id) && groupFilterMatches(byIdAll.get(id))).length;
       settings.groupFilter = keep; return n; };
-    const badge = `<div style="display:flex; gap:4px; background:var(--soft, #eef6f3); border-radius:10px; padding:4px; flex:1 1 100%;">${GROUP_FILTERS.map(f => {
+    const tabBtn = (f, flex) => {
       const on = !groupRA && f === gfNow;
-      return `<button data-group-filter="${f}" style="flex:1; border:none; border-radius:8px; padding:7px 0; font-size:13px; font-weight:700; cursor:pointer; font-family:inherit; background:${on ? 'var(--ember)' : 'transparent'}; color:${on ? '#ffffff' : 'var(--muted)'};">${GROUP_FILTER_LABELS[f]}<span style="font-size:11px; margin-left:4px; opacity:0.85;">${countFor(f)}</span></button>`;
-    }).join('')}<button data-group-ra="1" title="What Read aloud is reading" style="flex:1; border:none; border-radius:8px; padding:7px 0; font-size:13px; font-weight:700; cursor:pointer; font-family:inherit; background:${groupRA ? 'var(--ember)' : 'transparent'}; color:${groupRA ? '#ffffff' : 'var(--muted)'};">RA${readRunning ? ' &#128266;' : ''}</button></div>`;
+      return `<button data-group-filter="${f}" style="flex:${flex || 1}; min-width:0; border:none; border-radius:8px; padding:7px 0; font-size:13px; font-weight:700; cursor:pointer; font-family:inherit; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; background:${on ? 'var(--ember)' : 'transparent'}; color:${on ? '#ffffff' : 'var(--muted)'};">${escapeHtml(groupTabLabel(f))}${f === 'fold' ? ' &#9662;' : ''}<span style="font-size:11px; margin-left:3px; opacity:0.85;">${countFor(f)}</span></button>`;
+    };
+    const sortNow = groupSortOf(gfNow);
+    const segBtn = (mode, label) => `<button data-group-sort="${mode}" aria-pressed="${sortNow === mode}" style="border:none; border-left:${mode === 'due' ? '1px solid var(--line)' : 'none'}; background:${sortNow === mode ? 'var(--ember)' : '#fff'}; color:${sortNow === mode ? '#fff' : '#000'}; padding:4px 14px; font-size:12px; font-weight:600; cursor:pointer; font-family:inherit;">${label}</button>`;
+    const badge = `<div style="background:var(--soft, #eef6f3); border-radius:10px; padding:4px; flex:1 1 100%;">
+        <div style="display:flex; gap:3px;">${['all', 'one', '2p', '2', '3', '4', '5'].map(f => tabBtn(f)).join('')}</div>
+        <div style="display:flex; gap:3px; margin-top:3px;">${tabBtn('fold', 2.4)}${tabBtn('x')}<button data-group-ra="1" title="What Read aloud is reading" style="flex:1; border:none; border-radius:8px; padding:7px 0; font-size:13px; font-weight:700; cursor:pointer; font-family:inherit; background:${groupRA ? 'var(--ember)' : 'transparent'}; color:${groupRA ? '#ffffff' : 'var(--muted)'};">RA${readRunning ? ' &#128266;' : ''}</button></div>
+      </div>
+      ${!groupRA && gfNow === 'fold' && groupFolderOpen ? `<div style="flex:1 1 100%; display:flex; flex-wrap:wrap; gap:5px; justify-content:center; border:1px solid var(--line); border-radius:10px; padding:8px; background:#fff; margin-top:6px;">${folders.map(fo => `<button data-group-folder="${escapeHtml(fo)}" style="border:1.5px solid ${fo === settings.groupFolder ? 'var(--ember)' : 'var(--line)'}; background:${fo === settings.groupFolder ? 'var(--ember)' : '#fff'}; color:${fo === settings.groupFolder ? '#fff' : '#000'}; border-radius:14px; padding:4px 11px; font-size:12px; font-weight:600; cursor:pointer; font-family:inherit;">${escapeHtml(fo)}</button>`).join('')}</div>` : ''}
+      ${!groupRA ? `<div style="flex:1 1 100%; display:flex; justify-content:center; align-items:center; gap:8px; margin-top:8px;"><span style="font-size:12px; color:var(--muted);">Sort</span><span style="display:inline-flex; border:1px solid var(--line); border-radius:14px; overflow:hidden;">${segBtn('regular', 'Regular')}${segBtn('due', 'Due')}</span></div>` : ''}`;
     const matchingQueued = groupPool().filter(id => byIdAll.has(id) && groupFilterMatches(byIdAll.get(id))).length;
     const undoBtn = groupUndo ? `<button class="alarm-dismiss-btn" id="group-undo-btn" style="margin-top:12px; width:100%; border:1px solid var(--ember); color:var(--ember);">&#8592; Previous (undo last)</button>` : '';
     const footer = `
@@ -4435,7 +4500,7 @@
             ${badge}
           ${popupReadHtml(true)}
             ${!matchingQueued && gfNow !== 'all' ? `
-            <p class="alarm-title" style="font-size:18px; font-weight:700; margin-top:14px;">${gfNow === 'voice' ? 'No &#128266; marked reminders are due' : gfNow === 'star' ? 'No &#11088; star reminders are due' : `Nothing in ${GROUP_FILTER_LABELS[gfNow]} right now`}</p>
+            <p class="alarm-title" style="font-size:18px; font-weight:700; margin-top:14px;">${gfNow === 'voice' ? 'No &#128266; marked reminders are due' : gfNow === 'star' ? 'No &#11088; star reminders are due' : `Nothing in ${escapeHtml(groupTabLabel(gfNow))} right now`}</p>
             <p class="alarm-time">${alarmQueue.length} other reminder${alarmQueue.length === 1 ? '' : 's'} due.</p>
             <button class="alarm-done-btn" data-group-filter="all" style="margin-top:10px; width:100%;">Show All</button>` : `
             <p class="alarm-title" style="font-size:18px; font-weight:700; margin-top:14px;">Nothing left for the group</p>
@@ -4898,7 +4963,7 @@
     if (folderRun) return 'f:' + folderRun.folder + ':' + (folderRun.ids[0] || '');
     if (popupStyle === 'group' && !groupRegular && groupEditId) return 'ge:' + groupEditId;
     if (popupStyle === 'group' && !groupRegular && groupRA) return 'ra';
-    if (popupStyle === 'group' && !groupRegular) { const f = settings.groupFilter || 'all'; return 'g:' + f + ':' + (groupPage && groupPage.firstKey ? groupPage.firstKey[3] : ''); }
+    if (popupStyle === 'group' && !groupRegular) { const f = settings.groupFilter || 'all'; return 'g:' + f + ':' + (groupPage && groupPage.firstKey ? groupPage.firstKey[4] : '') + ':' + groupSortOf(settings.groupFilter || 'all') + ':' + (settings.groupFolder || ''); }
     return 'r:' + (lockedAlarmId || '');
   }
   function render() {
@@ -6253,6 +6318,8 @@
   delegate('#show-more-btn',() => { listLimit += LIST_PAGE; render(); });
   delegate('[data-popup-mode]', el => setPopupMode(el.dataset.popupMode));
   delegate('[data-group-filter]', el => setGroupFilter(el.dataset.groupFilter));
+  delegate('[data-group-folder]', el => setGroupFolder(el.dataset.groupFolder));
+  delegate('[data-group-sort]', el => setGroupSort(el.dataset.groupSort));
   delegate('[data-group-ra]', () => setGroupRA(true));
   delegate('[data-group-page]', el => groupPageStep(parseInt(el.dataset.groupPage, 10)));
   delegate('[data-ra-go]', () => readAloudStart());
