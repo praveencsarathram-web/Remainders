@@ -1031,9 +1031,9 @@
   // ⭐ replaced the ✕ tab (the ✕ button on each row still works as before).
   // The ✕ tab was removed (the ✕ button on each row still works). A device
   // that still has 'x' saved falls back to All (see cleanSettings).
-  const GROUP_FILTERS = ['all', 'one', 'x', 'star', 'voice'];
+  const GROUP_FILTERS = ['all', 'one', 'x']; // ⭐ and 🔊 tabs removed; a saved one falls back to All
   const GROUP_FILTER_LABELS = { all: 'All', one: '1', x: '\u2715', star: '\u2b50', voice: '\ud83d\udd0a' };
-  function groupTabIsMarkList() { const f = settings.groupFilter; return f === 'voice' || f === 'star'; }
+  function groupTabIsMarkList() { return false; } // no ⭐ / 🔊 tabs any more
   let settings = { popupMode: 'all', popupModeUpdated: 0, groupFilter: 'all', groupFilterUpdated: 0, nowId: null, nowUpdated: 0 };
   function cleanSettings(s) {
     const mode = s && POPUP_MODES.includes(s.popupMode) ? s.popupMode : 'all';
@@ -1212,6 +1212,7 @@
     render();
   }
   function readMarkBtnHtml(r) {
+    return ''; // 🔊 mark removed: every reminder is read
     const on = !!r.readMark;
     return `<button type="button" class="readmark-btn ${on ? 'on' : ''}" data-read-mark="${r.id}" title="${on ? 'Unmark (not read in Only \ud83d\udd0a marked)' : 'Mark for Read aloud'}" aria-pressed="${on}">&#128266;</button>`;
   }
@@ -1220,7 +1221,7 @@
   // Only when switched on; switching off leaves the other marks alone.
   function markForNewPTags(r, oldList, newList) {
     const was = folderListOf(oldList), now = folderListOf(newList);
-    if (['PP', 'P'].some(t => now.includes(t) && !was.includes(t))) { r.starMark = true; r.readMark = true; }
+    // ⭐ / 🔊 marks removed: nothing to switch on.
   }
   function toggleStarMark(id, alsoRead) {
     const r = reminders.find(x => x.id === id);
@@ -1277,6 +1278,7 @@
       </div>${extra}`;
   }
   function starMarkBtnHtml(r, wide, inGroup) {
+    return ''; // ⭐ mark removed
     const on = !!r.starMark;
     // Group popup: star on also turns on the read mark.
     if (inGroup) return `<button type="button" class="starmark-btn ${on ? 'on' : ''}" data-group-star-mark="${r.id}" title="${on ? 'Unmark star' : 'Star (also marks for Read aloud)'}" aria-pressed="${on}">&#11088;</button>`;
@@ -1316,9 +1318,9 @@
     save();
     render();
   }
-  function upBtnHtml(r, src) {
+  function upBtnHtml(r, src, compact) {
     const on = upTapped(r), n = upShownLevel(r);
-    const wide = src === 'alarm';
+    const wide = src === 'alarm' && !compact;
     const title = `Move up within the same priority (level ${n})`;
     return `<button type="button" class="up-btn ${on ? 'on' : ''}" data-up="${r.id}" data-up-src="${src}" title="${title}" aria-label="${title}"${wide ? ' style="width:100%; padding:7px; border-radius:8px; margin-bottom:6px;"' : ''}>&#8593; ${wide ? 'Move up &middot; level ' : ''}${n}</button>`;
   }
@@ -1378,7 +1380,7 @@
   // are shown in the panel instead.
   function readLine(r) { return String(r.title || '').trim() || 'Untitled reminder'; }
   // ⭐ reminders are read with "Star reminder." in front, in every tab.
-  function readTabText(r) { return (r.starMark ? 'Star reminder. ' : '') + readLine(r); }
+  function readTabText(r) { return readLine(r); }
 
   /* ---- Google voice (plays as real audio, so it keeps going with the
      phone locked, like a podcast, with controls on the lock screen) ----
@@ -1613,7 +1615,7 @@
   const READ_TAB_DONE_KEY = 'reminders_read_tab_done_v1';
   let readTabMode = readLoad(READ_TAB_KEY, false) === true;
   let readTabDone = (() => { const o = readLoad(READ_TAB_DONE_KEY, {}) || {}; const out = {};
-    ['all', 'one', 'x', 'star', 'voice'].forEach(f => { out[f] = new Set(Array.isArray(o[f]) ? o[f] : []); }); return out; })();
+    ['all', 'one', 'x'].forEach(f => { out[f] = new Set(Array.isArray(o[f]) ? o[f] : []); }); return out; })();
   const readTabLap = { all: 1, one: 1, x: 1, star: 1, voice: 1 };
   let readCurrentTab = null;
   function readTabNow() { const f = settings.groupFilter || 'all'; return readTabDone[f] ? f : 'all'; }
@@ -1809,7 +1811,7 @@
   }
   function readTriggerKeys() {
     const inTab = new Set(readTabQueue().map(r => r.id));
-    return reminders.filter(r => readDueLive(r) && (inFolder(r, 'PP') || inFolder(r, 'P') || (r.readMark && inTab.has(r.id))))
+    return reminders.filter(r => readDueLive(r) && (inFolder(r, 'PP') || inFolder(r, 'P') || inTab.has(r.id)))
       .map(readKeyOf);
   }
   function readAutoCheck() {
@@ -1893,7 +1895,7 @@
         ${GROUP_FILTERS.map(f => `<button class="read-chip ${readTabNow() === f ? 'on' : ''}" data-read-tab-pick="${f}">${GROUP_FILTER_LABELS[f]}</button>`).join('')}
       </div>
       <p style="font-size:11.5px; color:#085041; margin:0 0 12px;">Reads only the selected tab, round and round, and carries on where each tab left off. Due PP and P still cut in first. Follows Popups: <b>${POPUP_MODE_LABELS[settings.popupMode]}</b>.</p>
-      <p class="read-lab">Start by itself when PP, P or &#128266; marked reminders in this tab fall due</p>
+      <p class="read-lab">Start by itself when any reminder in this tab falls due (due PP and P are read first)</p>
       <div style="display:flex; gap:6px; margin-bottom:12px;">
         <button class="read-speed ${readAuto ? 'on' : ''}" data-read-auto="1">On</button>
         <button class="read-speed ${!readAuto ? 'on' : ''}" data-read-auto="0">Off</button>
@@ -2529,7 +2531,7 @@
     const priority = addPriority;
     const folderList = addFolders;
     showAddPopup = false;
-    addReminder(title, when, priority, folderList, addReadMark, addStarMark);
+    addReminder(title, when, priority, folderList, false, false);
   }
   let changeHistory = []; // persisted locally and synced via Drive, same as reminders/folders
   function logChange(id, title) {
@@ -3801,7 +3803,6 @@
       // first; on the same level 🔊 marked first,
       // then ✕ marked, then the rest — each oldest due first.
       return rankCmp(a, b)
-        || ((b.readMark ? 1 : 0) - (a.readMark ? 1 : 0))
         || ((b.groupFirst ? 1 : 0) - (a.groupFirst ? 1 : 0))
         || (parseTime(a.when) - parseTime(b.when));
     });
@@ -4147,7 +4148,6 @@
     const fl = applyTagToggle(r.folders, tag, true);
     if (turningOn) r.priority = 1;
     // Group popup: PP on -> P + star + read; P on -> star + read.
-    if (turningOn && (tag === 'PP' || tag === 'P')) { r.starMark = true; r.readMark = true; }
     r.folders = fl;
     r.updated = Date.now(); r.version = (r.version || 1) + 1;
     logChange(r.id, r.title);
@@ -4542,7 +4542,6 @@
     return reminders
       .filter(r => !r.trashed && inFolder(r, name))
       .sort((a, b) => rankCmp(a, b)
-        || ((b.readMark ? 1 : 0) - (a.readMark ? 1 : 0))
         || ((b.groupFirst ? 1 : 0) - (a.groupFirst ? 1 : 0))
         || (timeOrInf(a) - timeOrInf(b)));
   }
@@ -4649,7 +4648,7 @@
      applied, with "Are you sure?" first and Undo for 10 seconds. Includes
      checked / unchecked and due / upcoming reminders (Status chooses). */
   const COND_PRI = ['1P', '1', '2P', '2', '3', '4', '5'];
-  const COND_TM = [['PP', 'PP'], ['P', 'P'], ['Praveen', 'Praveen'], ['B+', 'B+'], ['star', '&#11088; Star'], ['read', '&#128266; Read'], ['now', 'N (NOW)']];
+  const COND_TM = [['PP', 'PP'], ['P', 'P'], ['Praveen', 'Praveen'], ['B+', 'B+'], ['now', 'N (NOW)']];
   let condPanelOpen = true;
   let condPri = [];
   let condOn = new Set();
@@ -4730,8 +4729,7 @@
     chgK[k] = v;
     if (k === 'PP' && v) chgK.P = true;
     if (k === 'P' && !v) chgK.PP = false;
-    if ((k === 'P' || k === 'PP') && v) { chgK.star = true; chgK.read = true; if (chgP && chgP !== '1P') chgP = '1P'; }
-    if (k === 'star' && v) chgK.read = true; // star on -> read on (everywhere)
+    if ((k === 'P' || k === 'PP') && v && chgP && chgP !== '1P') chgP = '1P';
     render();
   }
   function chgAskApply() { if (!condSelected().length || !chgList().length) return; condConfirm = true; render(); }
@@ -5829,8 +5827,6 @@
             ${renderFolderPicker('add', null, addFolders)}
             ${renderFolderShortcuts('add', null, addFolders, addPriority === 1)}
           </div>
-          <button type="button" class="readmark-btn ${addReadMark ? 'on' : ''}" id="add-read-mark" aria-pressed="${addReadMark}" style="width:100%; padding:8px; border-radius:8px; margin-bottom:10px; font-weight:700;">${addReadMark ? '&#128266; Marked for Read aloud (tap to unmark)' : '&#128266; Mark for Read aloud'}</button>
-          <button type="button" class="starmark-btn ${addStarMark ? 'on' : ''}" id="add-star-mark" aria-pressed="${addStarMark}" style="width:100%; padding:8px; border-radius:8px; margin-bottom:10px; font-weight:700;">${addStarMark ? '&#11088; Star reminder (tap to unmark)' : '&#11088; Mark as star'}</button>
           <input type="datetime-local" class="edit-time-input" id="add-popup-time" value="${timeValue}" />
           <p class="snooze-label" style="margin-top:10px;">Push time forward by</p>
           <div class="snooze-grid">
@@ -5971,14 +5967,10 @@
           </div>
           <p class="snooze-label">Folder</p>
           <div style="display:flex; flex-direction:column; align-items:center; margin-bottom:6px;">
-            ${renderFolderPicker('alarm', r.id, r.folders)}
+            <div style="display:flex; gap:10px; align-items:center; justify-content:center;">${upBtnHtml(r, 'alarm', true)}${renderFolderPicker('alarm', r.id, r.folders)}${nowBtnHtml(r.id)}</div>
             ${renderFolderShortcuts('alarm', r.id, r.folders, isP1Alert)}
           </div>
           <p class="snooze-label">Snooze for</p>
-          ${upBtnHtml(r, 'alarm')}
-          ${nowBtnHtml(r.id, true)}
-          <button type="button" class="readmark-btn ${r.readMark ? 'on' : ''}" data-read-mark="${r.id}" aria-pressed="${!!r.readMark}" style="width:100%; padding:7px; border-radius:8px; margin-bottom:6px; font-weight:700;">${r.readMark ? '&#128266; Marked for Read aloud (tap to unmark)' : '&#128266; Mark for Read aloud'}</button>
-          ${starMarkBtnHtml(r, true)}
           <div class="snooze-grid snooze-grid-alarm">
             <button class="snooze-btn" data-snooze="1" data-alarm-id="${displayId}">1m</button>
             <button class="snooze-btn" data-snooze="5" data-alarm-id="${displayId}">5m</button>
