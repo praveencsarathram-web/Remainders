@@ -1040,11 +1040,14 @@
   const POPUP_MODES = ['all', 'notpraveen', 'onlypraveen'];
   const POPUP_MODE_LABELS = { all: 'All', notpraveen: 'Except Praveen', onlypraveen: 'Only Praveen' };
   // Group popup tabs (synced): 'all' = everything, 'one' = plain 1 only
-  // (no PP, P or Priority tag).
-  // Tabs: 1P (internally 'all'), 1, 2P, 2, 3, 4, 5, All, Folder. A saved tab
-  // that no longer exists (X, star, voice) falls back to 1P (see cleanSettings).
-  const GROUP_FILTERS = ['all', 'one', '2p', '2', '3', '4', '5', 'any', 'fold'];
-  const GROUP_FILTER_LABELS = { all: '1P', one: '1', any: 'All', '2p': '2P', '2': '2', '3': '3', '4': '4', '5': '5', fold: 'Folder', star: '\u2b50', voice: '\ud83d\udd0a' };
+  // (no PP, P or Priority tag), 'x' = only reminders ✕'d out of a group.
+  // 'voice' = due 🔊 marked reminders of any priority (1–5).
+  // ⭐ replaced the ✕ tab (the ✕ button on each row still works as before).
+  // The ✕ tab was removed (the ✕ button on each row still works). A device
+  // that still has 'x' saved falls back to All (see cleanSettings).
+  // Tabs: 1P (internally 'all'), 1, 2P, 2, 3, 4, 5, Folder, ✕. A saved ⭐ / 🔊 tab falls back to 1P.
+  const GROUP_FILTERS = ['all', 'one', '2p', '2', '3', '4', '5', 'any', 'fold', 'x'];
+  const GROUP_FILTER_LABELS = { all: '1P', one: '1', any: 'All', '2p': '2P', '2': '2', '3': '3', '4': '4', '5': '5', fold: 'Folder', x: '\u2715', star: '\u2b50', voice: '\ud83d\udd0a' };
   function groupTabIsMarkList() { return false; } // no ⭐ / 🔊 tabs any more
   let settings = { popupMode: 'all', popupModeUpdated: 0, groupFilter: 'all', groupFilterUpdated: 0, nowId: null, nowUpdated: 0,
                   groupFolder: 'General', groupFolderUpdated: 0, groupSort: {}, groupSortUpdated: 0 };
@@ -1079,9 +1082,10 @@
              groupSort: so.groupSort, groupSortUpdated: so.groupSortUpdated };
   }
   function groupFilterMatches(r) {
-    // Due PP and P are on top of every tab.
+    // Due PP and P are on top of every tab (1P, 1, ✕).
     if (inFolder(r, 'PP') || inFolder(r, 'P')) return true;
     const f = settings.groupFilter || 'all';
+    if (f === 'x') return !!r.groupFirst;
     if (f === 'voice') return !!r.readMark;
     if (f === 'star') return !!r.starMark;
     if (f === 'one') {
@@ -1097,7 +1101,7 @@
     return String(priorityKey(r.priority, r.folders)) === '1P';
   }
   // RA tab in the group popup: what Read aloud is reading + the last 9 it
-  // read. Chosen per device (not synced, unlike the other tabs).
+  // read. Chosen per device (not synced, unlike All / 1 / ✕).
   const GROUP_RA_KEY = 'reminders_group_ra_v1';
   let groupRA = (() => { try { return localStorage.getItem(GROUP_RA_KEY) === '1'; } catch (e) { return false; } })();
   function setGroupRA(on) {
@@ -3859,8 +3863,10 @@
       const b = byId.get(idB);
       if (!a || !b) return 0;
       // Within each priority (PP, P, 1P, 1, 2P, 2 … 5): highest ↑ level
-      // first, then oldest due first.
+      // first; on the same level 🔊 marked first,
+      // then ✕ marked, then the rest — each oldest due first.
       return rankCmp(a, b)
+        || ((b.groupFirst ? 1 : 0) - (a.groupFirst ? 1 : 0))
         || (dueTimeOf(a) - dueTimeOf(b));
     });
     // During a folder popup run nothing from outside interrupts — not even
@@ -3924,6 +3930,7 @@
     const r = reminders.find(r => r.id === id);
     if (r) { r.when = new Date(Date.now() + minutes * 60000).toISOString(); r.suppressedUntil = null; upNoteSnooze(r); r.updated = Date.now(); r.version = (r.version || 1) + 1; logChange(r.id, r.title); save(); }
     alarmQueue = alarmQueue.filter(qid => qid !== id); if (lockedAlarmId === id) lockedAlarmId = null;
+    if (r && r.groupHoldUntil) { r.groupHoldUntil = null; save(); } // snoozed → no group break needed
     dropFromFolderRun(id); render();
   }
   function snoozeCurrentAbsolute(id, hour) {
@@ -3931,17 +3938,32 @@
     const r = reminders.find(r => r.id === id);
     if (r) { r.when = nextOccurrenceISO(hour); r.suppressedUntil = null; upNoteSnooze(r); r.updated = Date.now(); r.version = (r.version || 1) + 1; logChange(r.id, r.title); save(); }
     alarmQueue = alarmQueue.filter(qid => qid !== id); if (lockedAlarmId === id) lockedAlarmId = null;
+    if (r && r.groupHoldUntil) { r.groupHoldUntil = null; save(); } // snoozed → no group break needed
     dropFromFolderRun(id); render();
   }
   /* ---------------- Group popup ----------------
      Style "Group" shows the first 10 reminders of the normal popup queue
      (same priority order, same All / Except Praveen / Only Praveen mode)
      in one list. One snooze tap snoozes everything still in the list,
-     then the next 10 appear. The style is this device only. */
+     then the next 10 appear. ✕ takes a reminder out of the group: it
+     stays in the regular popup and can't come back into a group for
+     5 minutes. Style, group and removals are this device only. */
   const POPUP_STYLE_KEY = 'reminders_popup_style_v1';
   let popupStyle = (() => { try { return localStorage.getItem(POPUP_STYLE_KEY) === 'group' ? 'group' : 'regular'; } catch (e) { return 'regular'; } })();
   const GROUP_SIZE = 10;
+  const GROUP_HOLD_MS = 5 * 60000;
   let groupIds = null;            // the reminders in the group on screen
+  // The 5-minute group break lives on the reminder (groupHoldUntil), so it
+  // syncs to every device. Looked up through a small cache for speed.
+  let _holdCache = { rev: -1, arr: null, map: null };
+  function groupHoldUntil(id) {
+    if (_holdCache.rev !== dataRevision || _holdCache.arr !== reminders) {
+      const m = new Map();
+      reminders.forEach(r => { if (r.groupHoldUntil) m.set(r.id, r.groupHoldUntil); });
+      _holdCache = { rev: dataRevision, arr: reminders, map: m };
+    }
+    return _holdCache.map.get(id) || 0;
+  }
   let groupUndo = null;           // last group action, for "Previous"
   let groupRegular = false;       // regular popup walking this group's list
   let groupEditId = null;         // group row being edited (Edit button)
@@ -3996,9 +4018,11 @@
       && !(r.done && (r.completedAt || 0) >= parseTime(r.when)) && readModeAllows(r)).map(r => r.id);
   }
   function groupPool() { return groupPoolFor(settings.groupFilter || 'all'); }
+  function isGroupHeld(id) { return groupHoldUntil(id) > Date.now(); }
   function groupEligibleIds() {
     const byId = new Map(reminders.map(x => [x.id, x]));
-    return groupPool().filter(id => byId.has(id) && groupFilterMatches(byId.get(id)));
+    const xTab = settings.groupFilter === 'x';
+    return groupPool().filter(id => (xTab || !isGroupHeld(id)) && byId.has(id) && groupFilterMatches(byId.get(id)));
   }
   // Keeps the current group as-is (minus anything snoozed, deleted or
   // no longer allowed); builds the next 10 only when it's empty.
@@ -4021,10 +4045,10 @@
   // Group popup order (every tab): PP, then P, then everything else —
   // each by due time, oldest first. ↑ and priority don't change it here.
   // Regular = the regular popup's order: PP, P, 1P, 1, 2P, 2 … 5, then
-  // higher ↑ level, then oldest due.
+  // higher ↑ level, then ✕ marked, then oldest due.
   function groupKey(r) {
     if (groupSortOf(settings.groupFilter || 'all') === 'regular')
-      return [queueRank(r), -upSortLevel(r), 0, dueTimeOf(r), r.id];
+      return [queueRank(r), -upSortLevel(r), r.groupFirst ? 0 : 1, dueTimeOf(r), r.id];
     const fl = folderListOf(r.folders);
     return [fl.includes('PP') ? 0 : fl.includes('P') ? 1 : 2, 0, 0, dueTimeOf(r), r.id];
   }
@@ -4111,18 +4135,47 @@
     const what = [pp ? `${pp} new PP` : '', p ? `${p} new P` : ''].filter(Boolean).join(' + ');
     return `<button type="button" id="group-show-new" class="now-bar jump" style="width:100%; margin:8px 0 0; background:#FAEEDA; color:#633806; border-color:#BA7517; font-weight:700; justify-content:center;">&#128276; ${what} due &middot; tap to show</button>`;
   }
+  // "Switch to regular popup": this group's reminders plus the ones
+  // removed from a group (still on their 5-minute break), in the normal
+  // priority order. Never builds a new group while walking it.
+  function groupRegularList() {
+    if (groupIds) groupIds = groupIds.filter(id => alarmQueue.includes(id));
+    const g = groupIds || [];
+    return alarmQueue.filter(id => g.includes(id) || isGroupHeld(id));
+  }
   // Snapshot before any group action so "Previous" can put it all back.
   function snapGroup(ids) {
     const byId = new Map(reminders.map(x => [x.id, x]));
     groupUndo = {
       items: ids.map(id => {
         const r = byId.get(id);
-        return r ? { id, when: r.when, upLevel: r.upLevel, upTaps: r.upTaps, upKey: r.upKey, suppressedUntil: r.suppressedUntil, done: r.done, completedAt: r.completedAt, priority: r.priority, folders: (r.folders || []).slice(), starMark: !!r.starMark, readMark: !!r.readMark, forceDueAt: r.forceDueAt || null, forceDueWhen: r.forceDueWhen || null } : null;
+        return r ? { id, when: r.when, upLevel: r.upLevel, upTaps: r.upTaps, upKey: r.upKey, suppressedUntil: r.suppressedUntil, done: r.done, completedAt: r.completedAt, priority: r.priority, folders: (r.folders || []).slice(), groupFirst: r.groupFirst || null, groupHoldUntil: r.groupHoldUntil || null, starMark: !!r.starMark, readMark: !!r.readMark, forceDueAt: r.forceDueAt || null, forceDueWhen: r.forceDueWhen || null } : null;
       }).filter(Boolean),
       alarmQueue: alarmQueue.slice(),
       groupIds: groupIds ? groupIds.slice() : null,
       groupRegular
     };
+  }
+  // ✕ on a group row. In All / 1: marks it (comes first in the regular
+  // popup, shows in the ✕ tab) and gives it a 5-minute break. In the ✕
+  // tab (unmark = true, after "Are you sure?"): removes the mark instead,
+  // same 5-minute break, then it rejoins the normal group order.
+  // ✕ in All / 1 / ⭐ / 🔊: marks it — shows in the ✕ tab at once, and is
+  // out of the other tabs for 5 minutes (synced to every device).
+  // ✕ in the ✕ tab (unmark = true): takes it off the ✕ tab straight away.
+  function removeFromGroup(id, unmark) {
+    snapGroup([id]);
+    const rm = reminders.find(x => x.id === id);
+    if (rm) {
+      if (unmark) rm.groupFirst = null;
+      else { rm.groupFirst = Date.now(); rm.groupHoldUntil = Date.now() + GROUP_HOLD_MS; }
+      rm.updated = Date.now(); rm.version = (rm.version || 1) + 1;
+      logChange(rm.id, rm.title);
+      save();
+    }
+    if (groupIds) groupIds = groupIds.filter(x => x !== id);
+    if (groupIds && !groupIds.length) groupIds = null;
+    render();
   }
   function snoozeGroup(minutes, whenISO) {
     if (!groupIds || !groupIds.length) return;
@@ -4136,6 +4189,7 @@
       r.when = when; r.suppressedUntil = null; upNoteSnooze(r);
       r.updated = Date.now(); r.version = (r.version || 1) + 1;
       logChange(r.id, r.title);
+      r.groupHoldUntil = null;
     });
     save();
     alarmQueue = alarmQueue.filter(id => !ids.includes(id));
@@ -4155,6 +4209,7 @@
     r.suppressedUntil = null; upNoteSnooze(r); r.done = false; r.completedAt = null;
     r.updated = Date.now(); r.version = (r.version || 1) + 1;
     logChange(r.id, r.title);
+    r.groupHoldUntil = null;
     save();
     alarmQueue = alarmQueue.filter(x => x !== id);
     if (groupIds) groupIds = groupIds.filter(x => x !== id);
@@ -4217,6 +4272,24 @@
     if (batch) return;
     save();
     render();
+  }
+  let pendingGroupUnmark = null; // reminder id waiting on "Remove from the ✕ list?"
+  function renderGroupUnmarkConfirm() {
+    const r = reminders.find(x => x.id === pendingGroupUnmark);
+    if (!r) { pendingGroupUnmark = null; return ''; }
+    return `
+      <div class="alarm-overlay">
+        <div class="alarm-card">
+          <div class="alarm-glyph">?</div>
+          <p class="alarm-title" style="font-size:24px; font-weight:700; margin:6px 0 4px;">Are you sure?</p>
+          <p class="alarm-time" style="font-size:16px;">Remove <b>${escapeHtml(r.title)}</b> from the &#10005; list?</p>
+          <p class="alarm-time" style="font-size:14px;">It will rejoin the normal group after 5 minutes.</p>
+          <div class="alarm-actions">
+            <button class="alarm-done-btn" id="confirm-group-unmark-btn" style="background:var(--ember);">Yes, remove</button>
+            <button class="alarm-dismiss-btn" id="cancel-group-unmark-btn">Cancel</button>
+          </div>
+        </div>
+      </div>`;
   }
   let pendingGroupDown = null; // reminder id waiting on the downgrade "Are you sure?"
   function renderGroupDownConfirm() {
@@ -4304,6 +4377,8 @@
       r.when = s.when; r.upLevel = s.upLevel; r.upTaps = s.upTaps; r.upKey = s.upKey; r.suppressedUntil = s.suppressedUntil;
       r.done = s.done; r.completedAt = s.completedAt;
       r.priority = s.priority; r.folders = s.folders.slice();
+      r.groupFirst = s.groupFirst || null;
+      r.groupHoldUntil = s.groupHoldUntil || null;
       r.starMark = !!s.starMark; r.readMark = !!s.readMark;
       r.forceDueAt = s.forceDueAt || null; r.forceDueWhen = s.forceDueWhen || null;
       r.updated = Date.now(); r.version = (r.version || 1) + 1;
@@ -4342,7 +4417,7 @@
           <span style="flex:0 0 auto; min-width:34px; height:28px; margin-top:2px; border-radius:14px; border:2px solid ${isTag ? TAG_BLUE_FILL : color}; color:${color}; ${isTag ? `background:${TAG_BLUE_SOFT};` : ''} font-size:12px; font-weight:700; display:flex; align-items:center; justify-content:center; padding:0 4px;">${escapeHtml(label)}</span>
           <span style="flex:1; min-width:0;">
             <span style="display:block; font-size:14px; ${base === 1 ? 'color:#FF0000;' : ''} ${reminderTitleStyle(r)} overflow-wrap:anywhere;">${escapeHtml(r.title)}${nowTagHtml(r.id)}${raLabel || ''}</span>
-            <span style="display:block; font-size:11.5px; color:var(--muted);">${forcedDue(r) ? 'Made due from folder &middot; set for ' : 'Was due '}${fmtTime(r.when)}${tagLine}</span>
+            <span style="display:block; font-size:11.5px; color:var(--muted);">${forcedDue(r) ? 'Made due from folder &middot; set for ' : 'Was due '}${fmtTime(r.when)}${tagLine}${r.groupFirst ? ' &middot; \u2715 marked' : ''}</span>
             <span style="display:flex; gap:6px; margin-top:6px; flex-wrap:wrap;">
               ${upBtnHtml(r, 'group')}
               ${readMarkBtnHtml(r)}
@@ -4357,6 +4432,7 @@
             </span>
           </span>
           <span style="flex:0 0 auto; display:flex; flex-direction:column; align-items:center; gap:6px;">
+            <button ${gfNow === 'x' ? `data-group-unmark="${r.id}" title="Take off the ✕ tab" aria-label="Take off the ✕ tab"` : `data-group-remove="${r.id}" title="Mark ✕: shows in the ✕ tab now, back in the other tabs after 5 min" aria-label="Mark ✕"`} style="border:none; background:#fde8e8; color:#c62828; border-radius:8px; width:32px; height:30px; font-size:15px; cursor:pointer;">&#10005;</button>
             <button data-group-edit="${r.id}" title="Edit this reminder" style="border:1px solid var(--line); background:var(--card); color:var(--ink); border-radius:8px; padding:3px 6px; font-size:11px; font-weight:600; cursor:pointer; font-family:inherit; width:100%;">Edit</button>
             ${listBtnHtml(r, 'row')}
             <button data-group-delete-ask="${r.id}" title="Delete this reminder (moves to Trash)" aria-label="Delete reminder" style="border:1px solid #f3b4b4; background:var(--card); color:#c62828; border-radius:8px; padding:3px 6px; font-size:11px; font-weight:600; cursor:pointer; font-family:inherit;">Delete</button>
@@ -4409,7 +4485,7 @@
   }
   function renderGroupAlarm() {
     const ids = ensureGroup();
-    // Tabs (replace the "Popups: …" badge on this screen;
+    // Tabs: All · 1 · ✕ (replace the "Popups: …" badge on this screen;
     // the Praveen mode still applies and is changed in Settings).
     const byIdAll = new Map(reminders.map(x => [x.id, x]));
     const gfNow = settings.groupFilter || 'all';
@@ -4424,7 +4500,7 @@
     const segBtn = (mode, label) => `<button data-group-sort="${mode}" aria-pressed="${sortNow === mode}" style="border:none; border-left:${mode === 'due' ? '1px solid var(--line)' : 'none'}; background:${sortNow === mode ? 'var(--ember)' : '#fff'}; color:${sortNow === mode ? '#fff' : '#000'}; padding:4px 14px; font-size:12px; font-weight:600; cursor:pointer; font-family:inherit;">${label}</button>`;
     const badge = `<div style="background:var(--soft, #eef6f3); border-radius:10px; padding:4px; flex:1 1 100%;">
         <div style="display:flex; gap:3px;">${['all', 'one', '2p', '2', '3', '4', '5'].map(f => tabBtn(f)).join('')}</div>
-        <div style="display:flex; gap:3px; margin-top:3px;">${tabBtn('any')}${tabBtn('fold', 2.4)}<button data-group-ra="1" title="What Read aloud is reading" style="flex:1; border:none; border-radius:8px; padding:7px 0; font-size:13px; font-weight:700; cursor:pointer; font-family:inherit; background:${groupRA ? 'var(--ember)' : 'transparent'}; color:${groupRA ? '#ffffff' : 'var(--muted)'};">RA${readRunning ? ' &#128266;' : ''}</button></div>
+        <div style="display:flex; gap:3px; margin-top:3px;">${tabBtn('any')}${tabBtn('fold', 2.4)}${tabBtn('x')}<button data-group-ra="1" title="What Read aloud is reading" style="flex:1; border:none; border-radius:8px; padding:7px 0; font-size:13px; font-weight:700; cursor:pointer; font-family:inherit; background:${groupRA ? 'var(--ember)' : 'transparent'}; color:${groupRA ? '#ffffff' : 'var(--muted)'};">RA${readRunning ? ' &#128266;' : ''}</button></div>
       </div>
       ${!groupRA && gfNow === 'fold' && groupFolderOpen ? `<div style="flex:1 1 100%; display:flex; flex-wrap:wrap; gap:5px; justify-content:center; border:1px solid var(--line); border-radius:10px; padding:8px; background:#fff; margin-top:6px;">${folders.map(fo => `<button data-group-folder="${escapeHtml(fo)}" style="border:1.5px solid ${fo === settings.groupFolder ? 'var(--ember)' : 'var(--line)'}; background:${fo === settings.groupFolder ? 'var(--ember)' : '#fff'}; color:${fo === settings.groupFolder ? '#fff' : '#000'}; border-radius:14px; padding:4px 11px; font-size:12px; font-weight:600; cursor:pointer; font-family:inherit;">${escapeHtml(fo)}</button>`).join('')}</div>` : ''}
       ${!groupRA ? `<div style="flex:1 1 100%; display:flex; justify-content:center; align-items:center; gap:8px; margin-top:8px;"><span style="font-size:12px; color:var(--muted);">Sort</span><span style="display:inline-flex; border:1px solid var(--line); border-radius:14px; overflow:hidden;">${segBtn('regular', 'Regular')}${segBtn('due', 'Due')}</span></div>` : ''}`;
@@ -4436,22 +4512,26 @@
       <button class="alarm-dismiss-btn" id="pause-alerts-btn" style="margin-top:10px; width:100%;">Pause all alert popups</button>`;
     if (groupRA) return renderGroupRA(badge, footer, gfNow);
     if (!ids) {
+      // Everything left is on its 5-minute break from the group.
       return `
         <div class="alarm-overlay">
           <div class="alarm-card">
             ${nowBarHtml(false)}
             ${badge}
           ${popupReadHtml(true)}
-            
+            ${!matchingQueued && gfNow !== 'all' ? `
             <p class="alarm-title" style="font-size:18px; font-weight:700; margin-top:14px;">${gfNow === 'voice' ? 'No &#128266; marked reminders are due' : gfNow === 'star' ? 'No &#11088; star reminders are due' : `Nothing in ${escapeHtml(groupTabLabel(gfNow))} right now`}</p>
             <p class="alarm-time">${alarmQueue.length} other reminder${alarmQueue.length === 1 ? '' : 's'} due.</p>
-            ${gfNow !== 'all' ? `<button class="alarm-done-btn" data-group-filter="all" style="margin-top:10px; width:100%;">Show All</button>` : ''}
+            <button class="alarm-done-btn" data-group-filter="all" style="margin-top:10px; width:100%;">Show All</button>` : `
+            <p class="alarm-title" style="font-size:18px; font-weight:700; margin-top:14px;">Nothing left for the group</p>
+            <p class="alarm-time">${matchingQueued} removed, waiting in the regular popup. They can rejoin the group 5 minutes after removal.</p>`}
             ${footer}
           </div>
         </div>`;
     }
     const byId = new Map(reminders.map(x => [x.id, x]));
-    const after = matchingQueued - ids.length;
+    const held = groupPool().filter(id => !ids.includes(id) && isGroupHeld(id) && byId.has(id) && groupFilterMatches(byId.get(id))).length;
+    const after = matchingQueued - ids.length - held;
     const rows = ids.map(id => byId.get(id)).filter(Boolean).map(r => groupRowHtml(r, gfNow)).join('');
     const eligTotal = groupEligibleIds().length;
     const pageStart = groupPageStart();
@@ -4486,7 +4566,7 @@
             <button class="snooze-btn" data-group-all-four-am-ask="1">4 AM</button>
             <button class="snooze-btn" data-group-all-four-am-ask="1" data-group-hour="17">5 PM</button>
           </div>
-          <p class="queue-note">${Math.max(0, after)} more after this group</p>
+          <p class="queue-note">${Math.max(0, after)} more after this group${held ? ` &middot; ${held} removed (in regular popup now, back in group after 5 min)` : ''}</p>
           ${footer}
         </div>
       </div>`;
@@ -4554,6 +4634,7 @@
     return reminders
       .filter(r => !r.trashed && inFolder(r, name))
       .sort((a, b) => rankCmp(a, b)
+        || ((b.groupFirst ? 1 : 0) - (a.groupFirst ? 1 : 0))
         || (timeOrInf(a) - timeOrInf(b)));
   }
   function startFolderRun(name) {
@@ -5144,6 +5225,7 @@
       ${pendingBulkFolder ? renderBulkFolderConfirm() : ''}
       ${pendingGroup4AM ? renderGroup4AMConfirm() : ''}
       ${pendingGroupDown ? renderGroupDownConfirm() : ''}
+      ${pendingGroupUnmark ? renderGroupUnmarkConfirm() : ''}
       ${listOpenId ? renderListPopup() : ''}
       ${condConfirm ? renderCondConfirm() : ''}
       ${folderDueAsk ? renderFolderDueAsk() : ''}
@@ -6364,6 +6446,13 @@
     else if (id) groupSnoozeOne(id, 0, nextOccurrenceISO(h)); else render(); });
   delegate('#cancel-group-4am-btn', () => { pendingGroup4AM = null; pendingGroupHour = 4; render(); });
   delegate('[data-group-snooze]', el => snoozeGroup(parseInt(el.dataset.groupSnooze, 10)));
+  // ✕: out of this group for 5 minutes (in the ✕ tab it keeps its mark).
+  delegate('[data-group-remove]', el => removeFromGroup(el.dataset.groupRemove));
+  delegate('[data-group-unmark]', el => removeFromGroup(el.dataset.groupUnmark, true));
+  // Remove (✕ tab only): "Are you sure?", then the ✕ mark is removed.
+  delegate('[data-group-unmark-ask]', el => { pendingGroupUnmark = el.dataset.groupUnmarkAsk; render(); });
+  delegate('#confirm-group-unmark-btn', () => { const id = pendingGroupUnmark; pendingGroupUnmark = null; if (id) removeFromGroup(id, true); else render(); });
+  delegate('#cancel-group-unmark-btn', () => { pendingGroupUnmark = null; render(); });
   delegate('#group-undo-btn', undoGroupAction);
   delegate('#group-show-new', () => groupShowNew());
   delegate('[data-unmark-ask]', el => { const k = el.dataset.unmarkAsk; if (!unmarkCount(k)) return; unmarkAsk = k; unmarkUndo = null; render(); });
