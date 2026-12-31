@@ -2776,6 +2776,7 @@
   }
   function saveEdit(id, title, whenValue) {
     const r = reminders.find(r => r.id === id);
+    if (r && xGate([[id, { priority: liveEditPriority || r.priority || 3, folders: liveEditFolders || r.folders, when: whenValue || null }]], () => saveEdit(id, title, whenValue))) return;
     if (r) {
       const trimmed = title.trim();
       if (trimmed) r.title = trimmed;
@@ -2938,6 +2939,7 @@
       const r = reminders.find(r => r.id === id);
       if (!r) return;
       const cur = folderListOf(r.folders);
+      if (!tagTurnsOnP1(cur, name) && xGate([[id, { folders: applyTagToggle(cur, name, false) }]], () => toggleFolderForContext(context, id, name))) return;
       if (tagTurnsOnP1(cur, name)) r.priority = 1;
       r.folders = applyTagToggle(cur, name, false); markForNewPTags(r, cur, r.folders);
       r.updated = Date.now(); r.version = (r.version || 1) + 1; logChange(r.id, r.title);
@@ -3050,6 +3052,7 @@
       const r = reminders.find(r => r.id === id);
       if (!r) return;
       const cur = folderListOf(r.folders);
+      if (!tagTurnsOnP1(cur, name) && xGate([[id, { folders: applyTagToggle(cur, name, true) }]], () => toggleQuickFolderShortcut(context, id, name))) return;
       if (tagTurnsOnP1(cur, name)) r.priority = 1;
       r.folders = applyTagToggle(cur, name, true); markForNewPTags(r, cur, r.folders);
       r.updated = Date.now(); r.version = (r.version || 1) + 1; logChange(r.id, r.title);
@@ -3570,10 +3573,11 @@
   }
   function saveAlarmEdit() {
     const id = lockedAlarmId;
-    if (groupEditId && groupEditId === id) snapGroup([id]); // "Previous" can undo the edit
     const titleEl = document.getElementById('alarm-edit-title');
     const timeEl = document.getElementById('alarm-edit-time');
     const r = reminders.find(r => r.id === id);
+    if (r && titleEl && timeEl && xGate([[id, { priority: alarmEditPriority || r.priority || 3, folders: alarmEditFolders || r.folders, when: timeEl.value || null }]], () => { lockedAlarmId = id; saveAlarmEdit(); })) return;
+    if (groupEditId && groupEditId === id) snapGroup([id]); // "Previous" can undo the edit
     if (r && titleEl && timeEl) {
       const trimmed = titleEl.value.trim();
       if (trimmed) r.title = trimmed;
@@ -4163,17 +4167,108 @@
     return alarmQueue.filter(id => g.includes(id) || isGroupHeld(id));
   }
   // Snapshot before any group action so "Previous" can put it all back.
+  function groupSnapItem(r) {
+    return { id: r.id, when: r.when, upLevel: r.upLevel, upTaps: r.upTaps, upKey: r.upKey, suppressedUntil: r.suppressedUntil, done: r.done, completedAt: r.completedAt, priority: r.priority, folders: (r.folders || []).slice(), groupFirst: r.groupFirst || null, groupHoldUntil: r.groupHoldUntil || null, starMark: !!r.starMark, readMark: !!r.readMark, forceDueAt: r.forceDueAt || null, forceDueWhen: r.forceDueWhen || null };
+  }
   function snapGroup(ids) {
     const byId = new Map(reminders.map(x => [x.id, x]));
     groupUndo = {
       items: ids.map(id => {
         const r = byId.get(id);
-        return r ? { id, when: r.when, upLevel: r.upLevel, upTaps: r.upTaps, upKey: r.upKey, suppressedUntil: r.suppressedUntil, done: r.done, completedAt: r.completedAt, priority: r.priority, folders: (r.folders || []).slice(), groupFirst: r.groupFirst || null, groupHoldUntil: r.groupHoldUntil || null, starMark: !!r.starMark, readMark: !!r.readMark, forceDueAt: r.forceDueAt || null, forceDueWhen: r.forceDueWhen || null } : null;
+        return r ? groupSnapItem(r) : null;
       }).filter(Boolean),
       alarmQueue: alarmQueue.slice(),
       groupIds: groupIds ? groupIds.slice() : null,
       groupRegular
     };
+  }
+  /* ---------------- ✕ list limit ----------------
+     At most X_LIMIT reminders marked ✕ without P / PP. Snoozed ones count
+     (they come back to the tab); checked, deleted and P / PP ones don't.
+     Only priority 1 counts, because the ✕ tab only lists priority 1.
+     Anything that would go over asks which existing one to take off first. */
+  const X_LIMIT = 20;
+  let pendingXSwap = null; // { changes, run, picks: Set }
+  function xWouldCount(r, c) {
+    const v = Object.assign({ mark: !!r.groupFirst, priority: r.priority || 3, folders: r.folders, when: r.when, done: r.done }, c || {});
+    if (!v.mark || r.trashed || !v.when || v.priority !== 1) return false;
+    if (v.done && (r.completedAt || 0) >= parseTime(v.when)) return false;
+    const fl = folderListOf(v.folders);
+    return !fl.includes('P') && !fl.includes('PP');
+  }
+  function xCounted() { return reminders.filter(r => xWouldCount(r)); }
+  // changes: Map id -> { mark?, priority?, folders?, when? } about to happen.
+  // need: how many existing ones must come off first (0 = there is room).
+  function xPlan(changes) {
+    const adding = [], stay = [];
+    reminders.forEach(r => {
+      const c = changes.get(r.id), now = xWouldCount(r), then = c ? xWouldCount(r, c) : now;
+      if (then && !now) adding.push(r); else if (then) stay.push(r);
+    });
+    return { adding, stay, need: adding.length ? Math.max(0, stay.length + adding.length - X_LIMIT) : 0 };
+  }
+  // Returns true when the list is full: the box is shown and nothing changes.
+  // After you choose, run() does the original action again.
+  function xGate(changes, run) {
+    const map = new Map(changes);
+    if (!xPlan(map).need) return false;
+    pendingXSwap = { changes: map, run, picks: new Set() };
+    render();
+    return true;
+  }
+  function xLivePicks(plan) { return plan.stay.filter(r => pendingXSwap.picks.has(r.id)); }
+  function toggleXPick(id) {
+    if (!pendingXSwap) return;
+    const picks = pendingXSwap.picks, one = xPlan(pendingXSwap.changes).need <= 1;
+    if (picks.has(id)) picks.delete(id);
+    else { if (one) picks.clear(); picks.add(id); }
+    render();
+  }
+  function confirmXSwap() {
+    if (!pendingXSwap) return;
+    const plan = xPlan(pendingXSwap.changes), chosen = xLivePicks(plan);
+    if (chosen.length < plan.need) return;
+    const run = pendingXSwap.run, snaps = chosen.map(groupSnapItem), undoBefore = groupUndo;
+    pendingXSwap = null;
+    chosen.forEach(r => {
+      r.groupFirst = null; r.groupHoldUntil = null; // back in its normal tabs straight away
+      r.updated = Date.now(); r.version = (r.version || 1) + 1;
+      logChange(r.id, r.title);
+    });
+    run();
+    // "Previous" puts back both sides of the swap.
+    if (groupUndo && groupUndo !== undoBefore) groupUndo.items = groupUndo.items.concat(snaps);
+  }
+  function cancelXSwap() { pendingXSwap = null; render(); }
+  function renderXSwap() {
+    const plan = xPlan(pendingXSwap.changes), chosen = xLivePicks(plan), left = plan.need - chosen.length;
+    const names = plan.adding.map(r => `<b>${escapeHtml(r.title)}</b>`);
+    const adding = names.length > 3 ? names.slice(0, 3).join(', ') + ` and ${names.length - 3} more` : names.join(', ');
+    const rows = plan.stay.slice().sort((a, b) => (isDue(b) - isDue(a)) || (dueTimeOf(a) - dueTimeOf(b))).map(r => {
+      const on = pendingXSwap.picks.has(r.id);
+      return `<button type="button" data-x-pick="${r.id}" aria-pressed="${on}" style="display:flex; align-items:center; gap:10px; width:100%; text-align:left; padding:9px 8px; border:none; border-bottom:1px solid var(--line); background:${on ? '#fde8e8' : 'transparent'}; color:var(--ink); cursor:pointer; font-family:inherit;">
+        <span aria-hidden="true" style="flex:0 0 auto; width:20px; height:20px; border-radius:${plan.need > 1 ? '5px' : '50%'}; border:2px solid ${on ? '#c62828' : 'var(--muted)'}; background:${on ? '#c62828' : 'transparent'}; color:#fff; font-size:12px; line-height:16px; text-align:center;">${on ? '&#10003;' : ''}</span>
+        <span style="flex:1; min-width:0;"><span style="display:block; font-size:14px; overflow-wrap:anywhere;">${escapeHtml(r.title)}</span>
+        <span style="display:block; font-size:11.5px; color:var(--muted);">${isDue(r) ? 'Was due ' : '<b>Snoozed</b> &middot; due '}${fmtTime(r.when)}</span></span></button>`;
+    }).join('');
+    return `
+      <div class="alarm-overlay" data-x-swap="1">
+        <div class="alarm-card">
+          <p class="alarm-title" style="font-size:20px; font-weight:700; margin:0 0 6px;">&#10005; list is full (${xCounted().length} of ${X_LIMIT})</p>
+          <p class="alarm-time" style="font-size:14px; margin-bottom:4px;">Adding: ${adding}</p>
+          <p class="alarm-time" style="font-size:14px; margin-bottom:8px;">${plan.need > 1 ? `Choose <b>${plan.need}</b> to remove from the list` : 'Which one should be removed?'}</p>
+          <div id="x-swap-list" style="max-height:46vh; overflow-y:auto; overscroll-behavior:contain; border:1px solid var(--line); border-radius:10px; margin-bottom:8px;">${rows}</div>
+          <p class="alarm-time" style="margin-bottom:10px;">Only the &#10005; mark comes off. The reminder is not deleted.</p>
+          <div class="alarm-actions">
+            <button class="alarm-done-btn" id="confirm-x-swap-btn" ${left > 0 ? 'disabled' : ''} style="background:var(--ember); ${left > 0 ? 'opacity:0.45; cursor:default;' : ''}">${left > 0 && plan.need > 1 ? `Choose ${left} more` : 'Remove and add new'}</button>
+            <button class="alarm-dismiss-btn" id="cancel-x-swap-btn">Cancel</button>
+          </div>
+        </div>
+      </div>`;
+  }
+  function xCountHtml() {
+    const list = xCounted(), n = list.length, z = list.filter(r => !isDue(r)).length;
+    return `<div data-x-count="1" style="flex:1 1 100%; text-align:center; font-size:12px; font-weight:600; margin-top:8px; color:${n > X_LIMIT ? '#c62828' : 'var(--ink)'};">${n} of ${X_LIMIT}${z ? ` (${z} snoozed)` : ''} &middot; P not counted${n > X_LIMIT ? ` &middot; ${n - X_LIMIT} over` : ''}</div>`;
   }
   // ✕ on a group row. In All / 1: marks it (comes first in the regular
   // popup, shows in the ✕ tab) and gives it a 5-minute break. In the ✕
@@ -4183,6 +4278,7 @@
   // out of the other tabs for 5 minutes (synced to every device).
   // ✕ in the ✕ tab (unmark = true): takes it off the ✕ tab straight away.
   function removeFromGroup(id, unmark) {
+    if (!unmark && xGate([[id, { mark: true }]], () => removeFromGroup(id))) return;
     snapGroup([id]);
     const rm = reminders.find(x => x.id === id);
     if (rm) {
@@ -4241,15 +4337,17 @@
   function groupToggleTag(id, tag) {
     const r = reminders.find(x => x.id === id);
     if (!r) return;
-    snapGroup([id]);
     const turningOn = !folderListOf(r.folders).includes(tag);
     const fl = applyTagToggle(r.folders, tag, true);
+    const autoX = !turningOn && tag === 'P' && settings.groupFilter === 'x' && !groupRA && !r.groupFirst;
+    if (!turningOn && xGate([[id, { folders: fl, mark: autoX || !!r.groupFirst }]], () => groupToggleTag(id, tag))) return;
+    snapGroup([id]);
     if (turningOn) r.priority = 1;
     // Group popup: PP on -> P + star + read; P on -> star + read.
     r.folders = fl;
     // P off inside the ✕ tab: mark it ✕ (same as the ✕ button), so it stays
     // in this tab instead of vanishing. Not in RA, which shows its own list.
-    if (!turningOn && tag === 'P' && settings.groupFilter === 'x' && !groupRA && !r.groupFirst) {
+    if (autoX) {
       r.groupFirst = Date.now(); r.groupHoldUntil = Date.now() + GROUP_HOLD_MS;
     }
     r.updated = Date.now(); r.version = (r.version || 1) + 1;
@@ -4268,29 +4366,34 @@
   function groupDowngradeAll() {
     const ids = (groupIds || []).filter(id => { const r = reminders.find(x => x.id === id); return r && groupNextStep(r); });
     if (!ids.length) { render(); return; }
+    if (xGate(ids.map(id => [id, groupDownResult(reminders.find(x => x.id === id))]), () => groupDowngradeAll())) return;
     snapGroup(ids); // "Previous" undoes the whole page at once
     ids.forEach(id => groupDowngrade(id, true));
     save();
     render();
   }
-  function groupDowngrade(id, batch) {
-    const r = reminders.find(x => x.id === id);
-    if (!r) return;
+  function groupDownResult(r) {
     const step = groupNextStep(r);
-    if (!step) return;
-    if (!batch) snapGroup([id]);
+    if (!step) return null;
     const pr = parseInt(step, 10);
     let fl = (r.folders || []).slice();
-    if (step.endsWith('P')) {
-      ensurePriorityFolderExists();
-      if (!fl.includes('Priority')) fl.push('Priority');
-    } else {
-      fl = fl.filter(f => !TAG_REMOVES.Priority.includes(f));
-    }
+    if (step.endsWith('P')) { if (!fl.includes('Priority')) fl.push('Priority'); }
+    else fl = fl.filter(f => !TAG_REMOVES.Priority.includes(f));
     if (pr !== 1) fl = fl.filter(f => f !== 'P' && f !== 'PP');
     if (!fl.length) fl = ['General'];
-    r.priority = pr;
-    r.folders = fl;
+    return { priority: pr, folders: fl };
+  }
+  function groupDowngrade(id, batch) {
+    const r = reminders.find(x => x.id === id);
+    const res = r && groupDownResult(r);
+    if (!res) return;
+    if (!batch) {
+      if (xGate([[id, res]], () => groupDowngrade(id))) return;
+      snapGroup([id]);
+    }
+    if (res.folders.includes('Priority')) ensurePriorityFolderExists();
+    r.priority = res.priority;
+    r.folders = res.folders;
     r.updated = Date.now(); r.version = (r.version || 1) + 1;
     logChange(r.id, r.title);
     if (batch) return;
@@ -4527,7 +4630,7 @@
         <div style="display:flex; gap:3px; margin-top:3px;">${tabBtn('any')}${tabBtn('fold', 2.4)}${tabBtn('x')}<button data-group-ra="1" title="What Read aloud is reading" style="flex:1; border:none; border-radius:8px; padding:7px 0; font-size:13px; font-weight:700; cursor:pointer; font-family:inherit; background:${groupRA ? 'var(--ember)' : 'transparent'}; color:${groupRA ? '#ffffff' : 'var(--muted)'};">RA${readRunning ? ' &#128266;' : ''}</button></div>
       </div>
       ${!groupRA && gfNow === 'fold' && groupFolderOpen ? `<div style="flex:1 1 100%; display:flex; flex-wrap:wrap; gap:5px; justify-content:center; border:1px solid var(--line); border-radius:10px; padding:8px; background:#fff; margin-top:6px;">${folders.map(fo => `<button data-group-folder="${escapeHtml(fo)}" style="border:1.5px solid ${fo === settings.groupFolder ? 'var(--ember)' : 'var(--line)'}; background:${fo === settings.groupFolder ? 'var(--ember)' : '#fff'}; color:${fo === settings.groupFolder ? '#fff' : '#000'}; border-radius:14px; padding:4px 11px; font-size:12px; font-weight:600; cursor:pointer; font-family:inherit;">${escapeHtml(fo)}</button>`).join('')}</div>` : ''}
-      ${!groupRA ? `<div style="flex:1 1 100%; display:flex; justify-content:center; align-items:center; gap:8px; margin-top:8px; flex-wrap:wrap;"><span style="font-size:12px; color:var(--muted);">Sort</span><span style="display:inline-flex; border:1px solid var(--line); border-radius:14px; overflow:hidden;">${segBtn('regular', 'Regular')}${segBtn('due', 'Due')}</span>${gfNow !== 'x' ? `<button data-group-except-x="1" aria-pressed="${!!settings.groupExceptX}" title="Hide ✕ marked reminders" style="border:1px solid ${settings.groupExceptX ? 'var(--ember)' : 'var(--line)'}; border-radius:14px; background:${settings.groupExceptX ? 'var(--ember)' : '#fff'}; color:${settings.groupExceptX ? '#fff' : '#000'}; padding:4px 14px; font-size:12px; font-weight:600; cursor:pointer; font-family:inherit; white-space:nowrap;">Except &#10005;</button>` : ''}</div>` : ''}`;
+      ${!groupRA ? `<div style="flex:1 1 100%; display:flex; justify-content:center; align-items:center; gap:8px; margin-top:8px; flex-wrap:wrap;"><span style="font-size:12px; color:var(--muted);">Sort</span><span style="display:inline-flex; border:1px solid var(--line); border-radius:14px; overflow:hidden;">${segBtn('regular', 'Regular')}${segBtn('due', 'Due')}</span>${gfNow !== 'x' ? `<button data-group-except-x="1" aria-pressed="${!!settings.groupExceptX}" title="Hide ✕ marked reminders" style="border:1px solid ${settings.groupExceptX ? 'var(--ember)' : 'var(--line)'}; border-radius:14px; background:${settings.groupExceptX ? 'var(--ember)' : '#fff'}; color:${settings.groupExceptX ? '#fff' : '#000'}; padding:4px 14px; font-size:12px; font-weight:600; cursor:pointer; font-family:inherit; white-space:nowrap;">Except &#10005;</button>` : ''}</div>${gfNow === 'x' ? xCountHtml() : ''}` : ''}`;
     const matchingQueued = groupPool().filter(id => byIdAll.has(id) && groupFilterMatches(byIdAll.get(id))).length;
     const undoBtn = groupUndo ? `<button class="alarm-dismiss-btn" id="group-undo-btn" style="margin-top:12px; width:100%; border:1px solid var(--ember); color:var(--ember);">&#8592; Previous (undo last)</button>` : '';
     const footer = `
@@ -5251,6 +5354,7 @@
       ${pendingGroupDown ? renderGroupDownConfirm() : ''}
       ${pendingGroupUnmark ? renderGroupUnmarkConfirm() : ''}
       ${listOpenId ? renderListPopup() : ''}
+      ${pendingXSwap ? renderXSwap() : ''}
       ${condConfirm ? renderCondConfirm() : ''}
       ${folderDueAsk ? renderFolderDueAsk() : ''}
     `;
@@ -5266,7 +5370,9 @@
       return;
     }
     lastRootHtml = rootHtml; lastSidebarHtml = sidebarHtml;
+    const xScroll = (document.getElementById('x-swap-list') || {}).scrollTop || 0;
     root.innerHTML = rootHtml;
+    { const xl = document.getElementById('x-swap-list'); if (xl) xl.scrollTop = xScroll; }
     if (sidebarEl) sidebarEl.innerHTML = sidebarHtml;
 
     wireEvents();
@@ -6020,6 +6126,7 @@
     const r = reminders.find(r => r.id === id);
     if (!r) return;
     const res = resolvePriorityChoice(choice, r.priority, r.folders, true);
+    if (xGate([[id, res]], () => setAlarmPriority(id, choice))) return;
     r.priority = res.priority; r.folders = res.folders;
     r.updated = Date.now(); r.version = (r.version || 1) + 1; logChange(r.id, r.title);
     save();
@@ -6478,6 +6585,9 @@
   delegate('[data-group-unmark-ask]', el => { pendingGroupUnmark = el.dataset.groupUnmarkAsk; render(); });
   delegate('#confirm-group-unmark-btn', () => { const id = pendingGroupUnmark; pendingGroupUnmark = null; if (id) removeFromGroup(id, true); else render(); });
   delegate('#cancel-group-unmark-btn', () => { pendingGroupUnmark = null; render(); });
+  delegate('[data-x-pick]', el => toggleXPick(el.dataset.xPick));
+  delegate('#confirm-x-swap-btn', () => confirmXSwap());
+  delegate('#cancel-x-swap-btn', () => cancelXSwap());
   delegate('#group-undo-btn', undoGroupAction);
   delegate('#group-show-new', () => groupShowNew());
   delegate('[data-unmark-ask]', el => { const k = el.dataset.unmarkAsk; if (!unmarkCount(k)) return; unmarkAsk = k; unmarkUndo = null; render(); });
