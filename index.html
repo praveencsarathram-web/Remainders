@@ -1040,17 +1040,16 @@
   const POPUP_MODES = ['all', 'notpraveen', 'onlypraveen'];
   const POPUP_MODE_LABELS = { all: 'All', notpraveen: 'Except Praveen', onlypraveen: 'Only Praveen' };
   // Group popup tabs (synced): 'all' = everything, 'one' = plain 1 only
-  // (no PP, P or Priority tag), 'x' = only reminders ✕'d out of a group.
-  // 'voice' = due 🔊 marked reminders of any priority (1–5).
-  // ⭐ replaced the ✕ tab (the ✕ button on each row still works as before).
-  // The ✕ tab was removed (the ✕ button on each row still works). A device
-  // that still has 'x' saved falls back to All (see cleanSettings).
-  // Tabs: 1P (internally 'all'), 1, 2P, 2, 3, 4, 5, Folder, ✕. A saved ⭐ / 🔊 tab falls back to 1P.
-  const GROUP_FILTERS = ['all', 'one', '2p', '2', '3', '4', '5', 'any', 'fold', 'x'];
-  const GROUP_FILTER_LABELS = { all: '1P', one: '1', any: 'All', '2p': '2P', '2': '2', '3': '3', '4': '4', '5': '5', fold: 'Folder', x: '\u2715', star: '\u2b50', voice: '\ud83d\udd0a' };
+  // (no PP, P or Priority tag).
+  // Tabs: 1P (internally 'all'), 1, 2P, 2, 3, 4, 5, All ('any'), Folder.
+  // The ✕ tab, button and "Except ✕" were removed. A device that still has
+  // 'x' saved opens on 1P (see cleanSettings). Old ✕ marks (groupFirst) stay
+  // in the data but nothing reads them.
+  const GROUP_FILTERS = ['all', 'one', '2p', '2', '3', '4', '5', 'any', 'fold'];
+  const GROUP_FILTER_LABELS = { all: '1P', one: '1', any: 'All', '2p': '2P', '2': '2', '3': '3', '4': '4', '5': '5', fold: 'Folder', star: '\u2b50', voice: '\ud83d\udd0a' };
   function groupTabIsMarkList() { return false; } // no ⭐ / 🔊 tabs any more
   let settings = { popupMode: 'all', popupModeUpdated: 0, groupFilter: 'all', groupFilterUpdated: 0, nowId: null, nowUpdated: 0,
-                  groupFolder: 'General', groupFolderUpdated: 0, groupSort: {}, groupSortUpdated: 0, groupExceptX: false, groupExceptXUpdated: 0 };
+                  groupFolder: 'General', groupFolderUpdated: 0, groupSort: {}, groupSortUpdated: 0 };
   function cleanSettings(s) {
     const mode = s && POPUP_MODES.includes(s.popupMode) ? s.popupMode : 'all';
     const gf = s && GROUP_FILTERS.includes(s.groupFilter) ? s.groupFilter : 'all';
@@ -1059,8 +1058,7 @@
              nowId: (s && typeof s.nowId === 'string' && s.nowId) ? s.nowId : null, nowUpdated: (s && s.nowUpdated) || 0,
              groupFolder: (s && typeof s.groupFolder === 'string' && s.groupFolder) ? s.groupFolder : 'General',
              groupFolderUpdated: (s && s.groupFolderUpdated) || 0,
-             groupSort: cleanGroupSort(s && s.groupSort), groupSortUpdated: (s && s.groupSortUpdated) || 0,
-             groupExceptX: !!(s && s.groupExceptX), groupExceptXUpdated: (s && s.groupExceptXUpdated) || 0 };
+             groupSort: cleanGroupSort(s && s.groupSort), groupSortUpdated: (s && s.groupSortUpdated) || 0 };
   }
   function cleanGroupSort(o) {
     const out = {};
@@ -1076,23 +1074,16 @@
     const nw = r.nowUpdated > l.nowUpdated ? r : l; // latest NOW wins across devices
     const fo = r.groupFolderUpdated > l.groupFolderUpdated ? r : l;
     const so = r.groupSortUpdated > l.groupSortUpdated ? r : l;
-    const ex = r.groupExceptXUpdated > l.groupExceptXUpdated ? r : l;
     return { popupMode: pm.popupMode, popupModeUpdated: pm.popupModeUpdated,
              groupFilter: gf.groupFilter, groupFilterUpdated: gf.groupFilterUpdated,
              nowId: nw.nowId, nowUpdated: nw.nowUpdated,
              groupFolder: fo.groupFolder, groupFolderUpdated: fo.groupFolderUpdated,
-             groupSort: so.groupSort, groupSortUpdated: so.groupSortUpdated,
-             groupExceptX: ex.groupExceptX, groupExceptXUpdated: ex.groupExceptXUpdated };
+             groupSort: so.groupSort, groupSortUpdated: so.groupSortUpdated };
   }
   function groupFilterMatches(r) {
-    // Except ✕ on: ✕ marked reminders only show in the ✕ tab. P / PP are
-    // never hidden: they show in every tab, ✕ marked or not.
-    // The ✕ tab lists only what pops up (priority 1), so marked 2-5 stay visible here.
-    if (settings.groupExceptX && settings.groupFilter !== 'x' && r.groupFirst && popupAllowed(r) && !inFolder(r, 'PP') && !inFolder(r, 'P')) return false;
-    // Due PP and P are on top of every tab (1P, 1, ✕).
+    // Due PP and P are on top of every tab.
     if (inFolder(r, 'PP') || inFolder(r, 'P')) return true;
     const f = settings.groupFilter || 'all';
-    if (f === 'x') return !!r.groupFirst;
     if (f === 'voice') return !!r.readMark;
     if (f === 'star') return !!r.starMark;
     if (f === 'one') {
@@ -1108,7 +1099,7 @@
     return String(priorityKey(r.priority, r.folders)) === '1P';
   }
   // RA tab in the group popup: what Read aloud is reading + the last 9 it
-  // read. Chosen per device (not synced, unlike All / 1 / ✕).
+  // read. Chosen per device (not synced, unlike the other tabs).
   const GROUP_RA_KEY = 'reminders_group_ra_v1';
   let groupRA = (() => { try { return localStorage.getItem(GROUP_RA_KEY) === '1'; } catch (e) { return false; } })();
   function setGroupRA(on) {
@@ -1149,13 +1140,6 @@
     if (mode === 'regular') gs[f] = 'regular'; else delete gs[f];
     settings = Object.assign(cleanSettings(settings), { groupSort: gs, groupSortUpdated: Date.now() });
     groupPage = null; groupIds = null; groupUndo = null; // rebuild the page in the new order
-    readPageLast = null; readPageJump = null; readPageResume = null; readPageRound = 1;
-    save(); render();
-  }
-  // "Except ✕" next to Regular / Due: one switch for every tab (synced).
-  function toggleGroupExceptX() {
-    settings = Object.assign(cleanSettings(settings), { groupExceptX: !settings.groupExceptX, groupExceptXUpdated: Date.now() });
-    groupPage = null; groupIds = null; groupUndo = null; // rebuild from the first 10
     readPageLast = null; readPageJump = null; readPageResume = null; readPageRound = 1;
     save(); render();
   }
@@ -1373,6 +1357,25 @@
   function upReset(r) { r.upLevel = 0; r.upTaps = 0; r.upKey = queueRank(r); }
   // Runs on every save, so a priority change from any screen resets the level.
   function upNormalize() { reminders.forEach(r => { if (r.upKey !== undefined && !upValid(r)) upReset(r); }); }
+  /* P (or PP) taken off and the reminder lands in 1P: it goes to the top of
+     1P, one level above the highest unchecked 1P reminder (snoozed ones
+     count too; never below 0). Several at once keep their own order.
+     Call upBeforePOff() before the change and upAfterPOff() before save(). */
+  function upBeforePOff() {
+    const m = new Map();
+    reminders.forEach(r => { const k = queueRank(r); if (k < 2) m.set(r.id, [k, -upSortLevel(r), dueTimeOf(r) || Infinity]); });
+    return m;
+  }
+  function upAfterPOff(before) {
+    const moved = reminders.filter(r => !r.trashed && before.has(r.id) && queueRank(r) === 2);
+    if (!moved.length) return;
+    const ids = new Set(moved.map(r => r.id));
+    let top = -1;
+    reminders.forEach(r => { if (!r.trashed && !r.done && !ids.has(r.id) && queueRank(r) === 2) top = Math.max(top, upShownLevel(r)); });
+    moved.sort((a, b) => { const x = before.get(a.id), y = before.get(b.id); // last one first: it gets the lowest level
+      return (y[0] - x[0]) || (y[1] - x[1]) || (y[2] === x[2] ? 0 : y[2] - x[2]); });
+    moved.forEach(r => { upReset(r); r.upLevel = ++top; });
+  }
   function upNoteSnooze(r) {
     if (!upValid(r)) upReset(r);
     r.upLevel = (r.upLevel || 0) + ((r.upTaps || 0) > 0 ? r.upTaps : -1);
@@ -2283,7 +2286,7 @@
     const h = hist.map(e => e.id + '|' + e.at).sort().join(',');
     const pp = (ppl || []).map(x => x.id + ':' + (x.updated || 0)).sort().join(',');
     const s = cleanSettings(sett);
-    return r + '#' + f + '#' + h + '#' + pp + '#' + s.popupMode + ':' + s.popupModeUpdated + '#' + s.groupFilter + ':' + s.groupFilterUpdated + '#' + (s.nowId || '') + ':' + s.nowUpdated + '#' + s.groupFolder + ':' + s.groupFolderUpdated + '#' + JSON.stringify(s.groupSort) + ':' + s.groupSortUpdated + '#' + s.groupExceptX + ':' + s.groupExceptXUpdated;
+    return r + '#' + f + '#' + h + '#' + pp + '#' + s.popupMode + ':' + s.popupModeUpdated + '#' + s.groupFilter + ':' + s.groupFilterUpdated + '#' + (s.nowId || '') + ':' + s.nowUpdated + '#' + s.groupFolder + ':' + s.groupFolderUpdated + '#' + JSON.stringify(s.groupSort) + ':' + s.groupSortUpdated;
   }
   // People merge: newest edit wins; deleted people are kept as hidden
   // markers so a deletion on one device spreads instead of coming back.
@@ -2329,7 +2332,6 @@
     if (localChanged) {
       const modeChanged = mergedSettings.popupMode !== settings.popupMode;
       const filterChanged = mergedSettings.groupFilter !== settings.groupFilter;
-      if (!!mergedSettings.groupExceptX !== !!settings.groupExceptX) groupPage = null;
       reminders = merged;
       folders = mergedFolders;
       changeHistory = mergedHistory;
@@ -2776,8 +2778,8 @@
     render();
   }
   function saveEdit(id, title, whenValue) {
+    const pOff = upBeforePOff();
     const r = reminders.find(r => r.id === id);
-    if (r && xGate([[id, { priority: liveEditPriority || r.priority || 3, folders: liveEditFolders || r.folders, when: whenValue || null }]], () => saveEdit(id, title, whenValue))) return;
     if (r) {
       const trimmed = title.trim();
       if (trimmed) r.title = trimmed;
@@ -2795,7 +2797,7 @@
     liveEditPriority = null;
     liveEditFolders = null;
     editAnchorTime = null;
-    save();
+    upAfterPOff(pOff); save();
     render();
   }
   function bumpEditTime(id, minutes) {
@@ -2850,6 +2852,7 @@
     render();
   }
   function renameFolder(oldName, newName) {
+    const pOff = upBeforePOff();
     const trimmed = (newName || '').trim();
     if (!trimmed) { newFolderError = 'Enter a folder name.'; render(); return; }
     if (trimmed === oldName) { editingFolderName = null; render(); return; }
@@ -2867,11 +2870,12 @@
     }
     editingFolderName = null;
     newFolderError = '';
-    save();
+    upAfterPOff(pOff); save();
     render();
   }
   function deleteFolder(name) {
     if (name === 'General') return; // General is the permanent fallback bucket
+    const pOff = upBeforePOff();
     folders = folders.filter(f => f !== name);
     const rmTags = TAG_REMOVES[name] || [name];
     reminders.forEach(r => {
@@ -2882,7 +2886,7 @@
       }
     });
     if (folderFilterSelection.includes(name)) folderFilterSelection = folderFilterSelection.filter(f => f !== name);
-    save();
+    upAfterPOff(pOff); save();
     render();
   }
   function requestDeleteFolder(name) {
@@ -2917,6 +2921,7 @@
     render();
   }
   function toggleFolderForContext(context, id, name) {
+    const pOff = upBeforePOff();
     if (context === 'edit' && isMultiTarget(id)) { requestBulkFolder(id, name, false); return; }
     if (context === 'add') {
       if (tagTurnsOnP1(addFolders, name)) addPriority = 1;
@@ -2940,11 +2945,10 @@
       const r = reminders.find(r => r.id === id);
       if (!r) return;
       const cur = folderListOf(r.folders);
-      if (!tagTurnsOnP1(cur, name) && xGate([[id, { folders: applyTagToggle(cur, name, false) }]], () => toggleFolderForContext(context, id, name))) return;
       if (tagTurnsOnP1(cur, name)) r.priority = 1;
       r.folders = applyTagToggle(cur, name, false); markForNewPTags(r, cur, r.folders);
       r.updated = Date.now(); r.version = (r.version || 1) + 1; logChange(r.id, r.title);
-      save();
+      upAfterPOff(pOff); save();
     }
     render();
   }
@@ -2992,6 +2996,7 @@
   function confirmBulkFolder() {
     if (!pendingBulkFolder) return;
     const { ids, name, add, fallbackGeneral, mode } = pendingBulkFolder;
+    const pOff = upBeforePOff();
     pendingBulkFolder = null;
     const set = new Set(ids);
     if (mode) {
@@ -3007,7 +3012,7 @@
       r.folders = applyTagToggle(cur, name, fallbackGeneral); markForNewPTags(r, cur, r.folders);
       r.updated = Date.now(); r.version = (r.version || 1) + 1; logChange(r.id, r.title);
     });
-    save();
+    upAfterPOff(pOff); save();
     render();
   }
   function cancelBulkFolder() { pendingBulkFolder = null; render(); }
@@ -3036,6 +3041,7 @@
   }
 
   function toggleQuickFolderShortcut(context, id, name) {
+    const pOff = upBeforePOff();
     if (context === 'edit' && isMultiTarget(id)) { requestBulkFolder(id, name, true); return; }
     ensureFolderExists(name);
     if (context === 'add') {
@@ -3053,11 +3059,10 @@
       const r = reminders.find(r => r.id === id);
       if (!r) return;
       const cur = folderListOf(r.folders);
-      if (!tagTurnsOnP1(cur, name) && xGate([[id, { folders: applyTagToggle(cur, name, true) }]], () => toggleQuickFolderShortcut(context, id, name))) return;
       if (tagTurnsOnP1(cur, name)) r.priority = 1;
       r.folders = applyTagToggle(cur, name, true); markForNewPTags(r, cur, r.folders);
       r.updated = Date.now(); r.version = (r.version || 1) + 1; logChange(r.id, r.title);
-      save();
+      upAfterPOff(pOff); save();
     }
     render();
   }
@@ -3365,9 +3370,10 @@
     save(); selectMode = false; selectedIds.clear(); liveBulkTime = null; bulkFolders = []; bulkBarExpanded = false; render();
   }
   function applyBulkFolders() {
+    const pOff = upBeforePOff();
     if (selectedIds.size === 0) return;
     reminders.forEach(r => { if (selectedIds.has(r.id)) { r.folders = bulkFolders.slice(); r.updated = Date.now(); r.version = (r.version || 1) + 1; logChange(r.id, r.title); } });
-    save(); selectMode = false; selectedIds.clear(); liveBulkTime = null; bulkFolders = []; openFolderPicker = null; bulkBarExpanded = false; render();
+    upAfterPOff(pOff); save(); selectMode = false; selectedIds.clear(); liveBulkTime = null; bulkFolders = []; openFolderPicker = null; bulkBarExpanded = false; render();
   }
   function applyBulkPriority(p) {
     // Bulk: 2P sets priority 2 and adds the Priority folder; plain 2 only
@@ -3432,6 +3438,7 @@
   // Same tag rules as everywhere: Priority off -> P and PP off; P off -> PP off.
   function removePendingFromFolder(name) {
     if (!name) return;
+    const pOff = upBeforePOff();
     const now = Date.now();
     reminders.forEach(r => {
       if (!pendingDeleteIds.has(r.id)) return;
@@ -3442,7 +3449,7 @@
       logChange(r.id, r.title);
     });
     if (editingId && pendingDeleteIds.has(editingId)) { editingId = null; editAnchorTime = null; liveEditTitle = null; liveEditTime = null; liveEditPriority = null; liveEditFolders = null; }
-    save();
+    upAfterPOff(pOff); save();
     showDeleteConfirm = false;
     if (pendingDeleteIsBulk) {
       selectMode = false;
@@ -3573,11 +3580,11 @@
     el.value = isoToLocalInputValue(nextOccurrenceISO(hour));
   }
   function saveAlarmEdit() {
+    const pOff = upBeforePOff();
     const id = lockedAlarmId;
     const titleEl = document.getElementById('alarm-edit-title');
     const timeEl = document.getElementById('alarm-edit-time');
     const r = reminders.find(r => r.id === id);
-    if (r && titleEl && timeEl && xGate([[id, { priority: alarmEditPriority || r.priority || 3, folders: alarmEditFolders || r.folders, when: timeEl.value || null }]], () => { lockedAlarmId = id; saveAlarmEdit(); })) return;
     if (groupEditId && groupEditId === id) snapGroup([id]); // "Previous" can undo the edit
     if (r && titleEl && timeEl) {
       const trimmed = titleEl.value.trim();
@@ -3589,7 +3596,7 @@
       if (alarmEditFolders) { const nf = alarmEditFolders.length ? alarmEditFolders : ['General']; markForNewPTags(r, r.folders, nf); r.folders = nf; }
       r.suppressedUntil = null;
       r.updated = Date.now(); r.version = (r.version || 1) + 1; logChange(r.id, r.title);
-      save(); // also prunes the queue automatically if this is no longer due
+      upAfterPOff(pOff); save(); // also prunes the queue automatically if this is no longer due
     }
     alarmEditing = false;
     alarmEditPriority = null;
@@ -3882,10 +3889,8 @@
       const b = byId.get(idB);
       if (!a || !b) return 0;
       // Within each priority (PP, P, 1P, 1, 2P, 2 … 5): highest ↑ level
-      // first; on the same level 🔊 marked first,
-      // then ✕ marked, then the rest — each oldest due first.
+      // first, then oldest due first.
       return rankCmp(a, b)
-        || ((b.groupFirst ? 1 : 0) - (a.groupFirst ? 1 : 0))
         || (dueTimeOf(a) - dueTimeOf(b));
     });
     // During a folder popup run nothing from outside interrupts — not even
@@ -3949,7 +3954,6 @@
     const r = reminders.find(r => r.id === id);
     if (r) { r.when = new Date(Date.now() + minutes * 60000).toISOString(); r.suppressedUntil = null; upNoteSnooze(r); r.updated = Date.now(); r.version = (r.version || 1) + 1; logChange(r.id, r.title); save(); }
     alarmQueue = alarmQueue.filter(qid => qid !== id); if (lockedAlarmId === id) lockedAlarmId = null;
-    if (r && r.groupHoldUntil) { r.groupHoldUntil = null; save(); } // snoozed → no group break needed
     dropFromFolderRun(id); render();
   }
   function snoozeCurrentAbsolute(id, hour) {
@@ -3957,33 +3961,17 @@
     const r = reminders.find(r => r.id === id);
     if (r) { r.when = nextOccurrenceISO(hour); r.suppressedUntil = null; upNoteSnooze(r); r.updated = Date.now(); r.version = (r.version || 1) + 1; logChange(r.id, r.title); save(); }
     alarmQueue = alarmQueue.filter(qid => qid !== id); if (lockedAlarmId === id) lockedAlarmId = null;
-    if (r && r.groupHoldUntil) { r.groupHoldUntil = null; save(); } // snoozed → no group break needed
     dropFromFolderRun(id); render();
   }
   /* ---------------- Group popup ----------------
      Style "Group" shows the first 10 reminders of the normal popup queue
      (same priority order, same All / Except Praveen / Only Praveen mode)
      in one list. One snooze tap snoozes everything still in the list,
-     then the next 10 appear. ✕ takes a reminder out of the group: it
-     stays in the regular popup and can't come back into a group for
-     5 minutes. Style, group and removals are this device only. */
+     then the next 10 appear. Style and group are this device only. */
   const POPUP_STYLE_KEY = 'reminders_popup_style_v1';
   let popupStyle = (() => { try { return localStorage.getItem(POPUP_STYLE_KEY) === 'group' ? 'group' : 'regular'; } catch (e) { return 'regular'; } })();
   const GROUP_SIZE = 10;
-  const GROUP_HOLD_MS = 5 * 60000;
   let groupIds = null;            // the reminders in the group on screen
-  // The 5-minute group break lives on the reminder (groupHoldUntil), so it
-  // syncs to every device. Looked up through a small cache for speed.
-  let _holdCache = { rev: -1, arr: null, map: null };
-  function groupHoldUntil(id) {
-    if (_holdCache.rev !== dataRevision || _holdCache.arr !== reminders) {
-      const m = new Map();
-      // P / PP never take the 5-minute break: they stay in every tab.
-      reminders.forEach(r => { if (r.groupHoldUntil && !inFolder(r, 'PP') && !inFolder(r, 'P')) m.set(r.id, r.groupHoldUntil); });
-      _holdCache = { rev: dataRevision, arr: reminders, map: m };
-    }
-    return _holdCache.map.get(id) || 0;
-  }
   let groupUndo = null;           // last group action, for "Previous"
   let groupRegular = false;       // regular popup walking this group's list
   let groupEditId = null;         // group row being edited (Edit button)
@@ -4038,11 +4026,9 @@
       && !(r.done && (r.completedAt || 0) >= parseTime(r.when)) && readModeAllows(r)).map(r => r.id);
   }
   function groupPool() { return groupPoolFor(settings.groupFilter || 'all'); }
-  function isGroupHeld(id) { return groupHoldUntil(id) > Date.now(); }
   function groupEligibleIds() {
     const byId = new Map(reminders.map(x => [x.id, x]));
-    const xTab = settings.groupFilter === 'x';
-    return groupPool().filter(id => (xTab || !isGroupHeld(id)) && byId.has(id) && groupFilterMatches(byId.get(id)));
+    return groupPool().filter(id => byId.has(id) && groupFilterMatches(byId.get(id)));
   }
   // Keeps the current group as-is (minus anything snoozed, deleted or
   // no longer allowed); builds the next 10 only when it's empty.
@@ -4056,10 +4042,9 @@
     [...groupHiddenNew].forEach(id => { if (!alarmQueue.includes(id)) groupHiddenNew.delete(id); });
     return [...groupHiddenNew];
   }
-  // The waiting ones this tab would show (Except ✕ leaves out ✕ marked).
+  // The waiting ones this tab would show.
   function groupHiddenShowable() {
-    const ok = new Set(groupEligibleIds());
-    return groupHiddenLive().filter(id => !settings.groupExceptX || ok.has(id));
+    return groupHiddenLive();
   }
   /* Fixed pages. A page is the 10 reminders taken when it opens (tab
      switch, Next / Back, popup opening). Snoozed / removed rows leave a gap;
@@ -4070,10 +4055,10 @@
   // Group popup order (every tab): PP, then P, then everything else —
   // each by due time, oldest first. ↑ and priority don't change it here.
   // Regular = the regular popup's order: PP, P, 1P, 1, 2P, 2 … 5, then
-  // higher ↑ level, then ✕ marked, then oldest due.
+  // higher ↑ level, then oldest due.
   function groupKey(r) {
     if (groupSortOf(settings.groupFilter || 'all') === 'regular')
-      return [queueRank(r), -upSortLevel(r), r.groupFirst ? 0 : 1, dueTimeOf(r), r.id];
+      return [queueRank(r), -upSortLevel(r), 0, dueTimeOf(r), r.id];
     const fl = folderListOf(r.folders);
     return [fl.includes('PP') ? 0 : fl.includes('P') ? 1 : 2, 0, 0, dueTimeOf(r), r.id];
   }
@@ -4160,17 +4145,16 @@
     const what = [pp ? `${pp} new PP` : '', p ? `${p} new P` : ''].filter(Boolean).join(' + ');
     return `<button type="button" id="group-show-new" class="now-bar jump" style="width:100%; margin:8px 0 0; background:#FAEEDA; color:#633806; border-color:#BA7517; font-weight:700; justify-content:center;">&#128276; ${what} due &middot; tap to show</button>`;
   }
-  // "Switch to regular popup": this group's reminders plus the ones
-  // removed from a group (still on their 5-minute break), in the normal
+  // "Switch to regular popup": this group's reminders in the normal
   // priority order. Never builds a new group while walking it.
   function groupRegularList() {
     if (groupIds) groupIds = groupIds.filter(id => alarmQueue.includes(id));
     const g = groupIds || [];
-    return alarmQueue.filter(id => g.includes(id) || isGroupHeld(id));
+    return alarmQueue.filter(id => g.includes(id));
   }
   // Snapshot before any group action so "Previous" can put it all back.
   function groupSnapItem(r) {
-    return { id: r.id, when: r.when, upLevel: r.upLevel, upTaps: r.upTaps, upKey: r.upKey, suppressedUntil: r.suppressedUntil, done: r.done, completedAt: r.completedAt, priority: r.priority, folders: (r.folders || []).slice(), groupFirst: r.groupFirst || null, groupHoldUntil: r.groupHoldUntil || null, starMark: !!r.starMark, readMark: !!r.readMark, forceDueAt: r.forceDueAt || null, forceDueWhen: r.forceDueWhen || null };
+    return { id: r.id, when: r.when, upLevel: r.upLevel, upTaps: r.upTaps, upKey: r.upKey, suppressedUntil: r.suppressedUntil, done: r.done, completedAt: r.completedAt, priority: r.priority, folders: (r.folders || []).slice(), starMark: !!r.starMark, readMark: !!r.readMark, forceDueAt: r.forceDueAt || null, forceDueWhen: r.forceDueWhen || null };
   }
   function snapGroup(ids) {
     const byId = new Map(reminders.map(x => [x.id, x]));
@@ -4184,116 +4168,6 @@
       groupRegular
     };
   }
-  /* ---------------- ✕ list limit ----------------
-     At most X_LIMIT reminders marked ✕ without P / PP. Snoozed ones count
-     (they come back to the tab); checked, deleted and P / PP ones don't.
-     Only priority 1 counts, because the ✕ tab only lists priority 1.
-     Anything that would go over asks which existing one to take off first. */
-  const X_LIMIT = 20;
-  let pendingXSwap = null; // { changes, run, picks: Set }
-  function xWouldCount(r, c) {
-    const v = Object.assign({ mark: !!r.groupFirst, priority: r.priority || 3, folders: r.folders, when: r.when, done: r.done }, c || {});
-    if (!v.mark || r.trashed || !v.when || v.priority !== 1) return false;
-    if (v.done && (r.completedAt || 0) >= parseTime(v.when)) return false;
-    const fl = folderListOf(v.folders);
-    return !fl.includes('P') && !fl.includes('PP');
-  }
-  function xCounted() { return reminders.filter(r => xWouldCount(r)); }
-  // changes: Map id -> { mark?, priority?, folders?, when? } about to happen.
-  // need: how many existing ones must come off first (0 = there is room).
-  function xPlan(changes) {
-    const adding = [], stay = [];
-    reminders.forEach(r => {
-      const c = changes.get(r.id), now = xWouldCount(r), then = c ? xWouldCount(r, c) : now;
-      if (then && !now) adding.push(r); else if (then) stay.push(r);
-    });
-    return { adding, stay, need: adding.length ? Math.max(0, stay.length + adding.length - X_LIMIT) : 0 };
-  }
-  // Returns true when the list is full: the box is shown and nothing changes.
-  // After you choose, run() does the original action again.
-  function xGate(changes, run) {
-    const map = new Map(changes);
-    if (!xPlan(map).need) return false;
-    pendingXSwap = { changes: map, run, picks: new Set() };
-    render();
-    return true;
-  }
-  function xLivePicks(plan) { return plan.stay.filter(r => pendingXSwap.picks.has(r.id)); }
-  function toggleXPick(id) {
-    if (!pendingXSwap) return;
-    const picks = pendingXSwap.picks, one = xPlan(pendingXSwap.changes).need <= 1;
-    if (picks.has(id)) picks.delete(id);
-    else { if (one) picks.clear(); picks.add(id); }
-    render();
-  }
-  function confirmXSwap() {
-    if (!pendingXSwap) return;
-    const plan = xPlan(pendingXSwap.changes), chosen = xLivePicks(plan);
-    if (chosen.length < plan.need) return;
-    const run = pendingXSwap.run, snaps = chosen.map(groupSnapItem), undoBefore = groupUndo;
-    pendingXSwap = null;
-    chosen.forEach(r => {
-      r.groupFirst = null; r.groupHoldUntil = null; // back in its normal tabs straight away
-      r.updated = Date.now(); r.version = (r.version || 1) + 1;
-      logChange(r.id, r.title);
-    });
-    run();
-    // "Previous" puts back both sides of the swap.
-    if (groupUndo && groupUndo !== undoBefore) groupUndo.items = groupUndo.items.concat(snaps);
-  }
-  function cancelXSwap() { pendingXSwap = null; render(); }
-  function renderXSwap() {
-    const plan = xPlan(pendingXSwap.changes), chosen = xLivePicks(plan), left = plan.need - chosen.length;
-    const names = plan.adding.map(r => `<b>${escapeHtml(r.title)}</b>`);
-    const adding = names.length > 3 ? names.slice(0, 3).join(', ') + ` and ${names.length - 3} more` : names.join(', ');
-    const rows = plan.stay.slice().sort((a, b) => (isDue(b) - isDue(a)) || (dueTimeOf(a) - dueTimeOf(b))).map(r => {
-      const on = pendingXSwap.picks.has(r.id);
-      return `<button type="button" data-x-pick="${r.id}" aria-pressed="${on}" style="display:flex; align-items:center; gap:10px; width:100%; text-align:left; padding:9px 8px; border:none; border-bottom:1px solid var(--line); background:${on ? '#fde8e8' : 'transparent'}; color:var(--ink); cursor:pointer; font-family:inherit;">
-        <span aria-hidden="true" style="flex:0 0 auto; width:20px; height:20px; border-radius:${plan.need > 1 ? '5px' : '50%'}; border:2px solid ${on ? '#c62828' : 'var(--muted)'}; background:${on ? '#c62828' : 'transparent'}; color:#fff; font-size:12px; line-height:16px; text-align:center;">${on ? '&#10003;' : ''}</span>
-        <span style="flex:1; min-width:0;"><span style="display:block; font-size:14px; overflow-wrap:anywhere;">${escapeHtml(r.title)}</span>
-        <span style="display:block; font-size:11.5px; color:var(--muted);">${isDue(r) ? 'Was due ' : '<b>Snoozed</b> &middot; due '}${fmtTime(r.when)}</span></span></button>`;
-    }).join('');
-    return `
-      <div class="alarm-overlay" data-x-swap="1">
-        <div class="alarm-card">
-          <p class="alarm-title" style="font-size:20px; font-weight:700; margin:0 0 6px;">&#10005; list is full (${xCounted().length} of ${X_LIMIT})</p>
-          <p class="alarm-time" style="font-size:14px; margin-bottom:4px;">Adding: ${adding}</p>
-          <p class="alarm-time" style="font-size:14px; margin-bottom:8px;">${plan.need > 1 ? `Choose <b>${plan.need}</b> to remove from the list` : 'Which one should be removed?'}</p>
-          <div id="x-swap-list" style="max-height:46vh; overflow-y:auto; overscroll-behavior:contain; border:1px solid var(--line); border-radius:10px; margin-bottom:8px;">${rows}</div>
-          <p class="alarm-time" style="margin-bottom:10px;">Only the &#10005; mark comes off. The reminder is not deleted.</p>
-          <div class="alarm-actions">
-            <button class="alarm-done-btn" id="confirm-x-swap-btn" ${left > 0 ? 'disabled' : ''} style="background:var(--ember); ${left > 0 ? 'opacity:0.45; cursor:default;' : ''}">${left > 0 && plan.need > 1 ? `Choose ${left} more` : 'Remove and add new'}</button>
-            <button class="alarm-dismiss-btn" id="cancel-x-swap-btn">Cancel</button>
-          </div>
-        </div>
-      </div>`;
-  }
-  function xCountHtml() {
-    const list = xCounted(), n = list.length, z = list.filter(r => !isDue(r)).length;
-    return `<div data-x-count="1" style="flex:1 1 100%; text-align:center; font-size:12px; font-weight:600; margin-top:8px; color:${n > X_LIMIT ? '#c62828' : 'var(--ink)'};">${n} of ${X_LIMIT}${z ? ` (${z} snoozed)` : ''} &middot; P not counted${n > X_LIMIT ? ` &middot; ${n - X_LIMIT} over` : ''}</div>`;
-  }
-  // ✕ on a group row. In All / 1: marks it (comes first in the regular
-  // popup, shows in the ✕ tab) and gives it a 5-minute break. In the ✕
-  // tab (unmark = true, after "Are you sure?"): removes the mark instead,
-  // same 5-minute break, then it rejoins the normal group order.
-  // ✕ in All / 1 / ⭐ / 🔊: marks it — shows in the ✕ tab at once, and is
-  // out of the other tabs for 5 minutes (synced to every device).
-  // ✕ in the ✕ tab (unmark = true): takes it off the ✕ tab straight away.
-  function removeFromGroup(id, unmark) {
-    if (!unmark && xGate([[id, { mark: true }]], () => removeFromGroup(id))) return;
-    snapGroup([id]);
-    const rm = reminders.find(x => x.id === id);
-    if (rm) {
-      if (unmark) rm.groupFirst = null;
-      else { rm.groupFirst = Date.now(); rm.groupHoldUntil = Date.now() + GROUP_HOLD_MS; }
-      rm.updated = Date.now(); rm.version = (rm.version || 1) + 1;
-      logChange(rm.id, rm.title);
-      save();
-    }
-    if (groupIds) groupIds = groupIds.filter(x => x !== id);
-    if (groupIds && !groupIds.length) groupIds = null;
-    render();
-  }
   function snoozeGroup(minutes, whenISO) {
     if (!groupIds || !groupIds.length) return;
     const ids = groupIds.slice();
@@ -4306,7 +4180,6 @@
       r.when = when; r.suppressedUntil = null; upNoteSnooze(r);
       r.updated = Date.now(); r.version = (r.version || 1) + 1;
       logChange(r.id, r.title);
-      r.groupHoldUntil = null;
     });
     save();
     alarmQueue = alarmQueue.filter(id => !ids.includes(id));
@@ -4326,7 +4199,6 @@
     r.suppressedUntil = null; upNoteSnooze(r); r.done = false; r.completedAt = null;
     r.updated = Date.now(); r.version = (r.version || 1) + 1;
     logChange(r.id, r.title);
-    r.groupHoldUntil = null;
     save();
     alarmQueue = alarmQueue.filter(x => x !== id);
     if (groupIds) groupIds = groupIds.filter(x => x !== id);
@@ -4337,24 +4209,18 @@
   // PP on → 1P + P + PP; P on → 1P + P; P off also takes PP off;
   // PP off leaves P on.
   function groupToggleTag(id, tag) {
+    const pOff = upBeforePOff();
     const r = reminders.find(x => x.id === id);
     if (!r) return;
     const turningOn = !folderListOf(r.folders).includes(tag);
     const fl = applyTagToggle(r.folders, tag, true);
-    const autoX = !turningOn && tag === 'P' && settings.groupFilter === 'x' && !groupRA && !r.groupFirst;
-    if (!turningOn && xGate([[id, { folders: fl, mark: autoX || !!r.groupFirst }]], () => groupToggleTag(id, tag))) return;
     snapGroup([id]);
     if (turningOn) r.priority = 1;
     // Group popup: PP on -> P + star + read; P on -> star + read.
     r.folders = fl;
-    // P off inside the ✕ tab: mark it ✕ (same as the ✕ button), so it stays
-    // in this tab instead of vanishing. Not in RA, which shows its own list.
-    if (autoX) {
-      r.groupFirst = Date.now(); r.groupHoldUntil = Date.now() + GROUP_HOLD_MS;
-    }
     r.updated = Date.now(); r.version = (r.version || 1) + 1;
     logChange(r.id, r.title);
-    save();
+    upAfterPOff(pOff); save();
     render();
   }
   // ↓ button: 1P → 1 → 2P → 2 → 3 → 4 → 5. Going from 1P to 1 takes the
@@ -4368,7 +4234,6 @@
   function groupDowngradeAll() {
     const ids = (groupIds || []).filter(id => { const r = reminders.find(x => x.id === id); return r && groupNextStep(r); });
     if (!ids.length) { render(); return; }
-    if (xGate(ids.map(id => [id, groupDownResult(reminders.find(x => x.id === id))]), () => groupDowngradeAll())) return;
     snapGroup(ids); // "Previous" undoes the whole page at once
     ids.forEach(id => groupDowngrade(id, true));
     save();
@@ -4390,7 +4255,6 @@
     const res = r && groupDownResult(r);
     if (!res) return;
     if (!batch) {
-      if (xGate([[id, res]], () => groupDowngrade(id))) return;
       snapGroup([id]);
     }
     if (res.folders.includes('Priority')) ensurePriorityFolderExists();
@@ -4401,24 +4265,6 @@
     if (batch) return;
     save();
     render();
-  }
-  let pendingGroupUnmark = null; // reminder id waiting on "Remove from the ✕ list?"
-  function renderGroupUnmarkConfirm() {
-    const r = reminders.find(x => x.id === pendingGroupUnmark);
-    if (!r) { pendingGroupUnmark = null; return ''; }
-    return `
-      <div class="alarm-overlay">
-        <div class="alarm-card">
-          <div class="alarm-glyph">?</div>
-          <p class="alarm-title" style="font-size:24px; font-weight:700; margin:6px 0 4px;">Are you sure?</p>
-          <p class="alarm-time" style="font-size:16px;">Remove <b>${escapeHtml(r.title)}</b> from the &#10005; list?</p>
-          <p class="alarm-time" style="font-size:14px;">It will rejoin the normal group after 5 minutes.</p>
-          <div class="alarm-actions">
-            <button class="alarm-done-btn" id="confirm-group-unmark-btn" style="background:var(--ember);">Yes, remove</button>
-            <button class="alarm-dismiss-btn" id="cancel-group-unmark-btn">Cancel</button>
-          </div>
-        </div>
-      </div>`;
   }
   let pendingGroupDown = null; // reminder id waiting on the downgrade "Are you sure?"
   function renderGroupDownConfirm() {
@@ -4506,8 +4352,6 @@
       r.when = s.when; r.upLevel = s.upLevel; r.upTaps = s.upTaps; r.upKey = s.upKey; r.suppressedUntil = s.suppressedUntil;
       r.done = s.done; r.completedAt = s.completedAt;
       r.priority = s.priority; r.folders = s.folders.slice();
-      r.groupFirst = s.groupFirst || null;
-      r.groupHoldUntil = s.groupHoldUntil || null;
       r.starMark = !!s.starMark; r.readMark = !!s.readMark;
       r.forceDueAt = s.forceDueAt || null; r.forceDueWhen = s.forceDueWhen || null;
       r.updated = Date.now(); r.version = (r.version || 1) + 1;
@@ -4546,7 +4390,7 @@
           <span style="flex:0 0 auto; min-width:34px; height:28px; margin-top:2px; border-radius:14px; border:2px solid ${isTag ? TAG_BLUE_FILL : color}; color:${color}; ${isTag ? `background:${TAG_BLUE_SOFT};` : ''} font-size:12px; font-weight:700; display:flex; align-items:center; justify-content:center; padding:0 4px;">${escapeHtml(label)}</span>
           <span style="flex:1; min-width:0;">
             <span style="display:block; font-size:14px; ${base === 1 ? 'color:#FF0000;' : ''} ${reminderTitleStyle(r)} overflow-wrap:anywhere;">${escapeHtml(r.title)}${nowTagHtml(r.id)}${raLabel || ''}</span>
-            <span style="display:block; font-size:11.5px; color:var(--muted);">${forcedDue(r) ? 'Made due from folder &middot; set for ' : 'Was due '}${fmtTime(r.when)}${tagLine}${r.groupFirst ? ' &middot; \u2715 marked' : ''}</span>
+            <span style="display:block; font-size:11.5px; color:var(--muted);">${forcedDue(r) ? 'Made due from folder &middot; set for ' : 'Was due '}${fmtTime(r.when)}${tagLine}</span>
             <span style="display:flex; gap:6px; margin-top:6px; flex-wrap:wrap;">
               ${upBtnHtml(r, 'group')}
               ${readMarkBtnHtml(r)}
@@ -4561,7 +4405,6 @@
             </span>
           </span>
           <span style="flex:0 0 auto; display:flex; flex-direction:column; align-items:center; gap:6px;">
-            <button ${gfNow === 'x' ? `data-group-unmark="${r.id}" title="Take off the ✕ tab" aria-label="Take off the ✕ tab"` : `data-group-remove="${r.id}" title="Mark ✕: shows in the ✕ tab now, back in the other tabs after 5 min" aria-label="Mark ✕"`} style="border:none; background:#fde8e8; color:#c62828; border-radius:8px; width:32px; height:30px; font-size:15px; cursor:pointer;">&#10005;</button>
             <button data-group-edit="${r.id}" title="Edit this reminder" style="border:1px solid var(--line); background:var(--card); color:var(--ink); border-radius:8px; padding:3px 6px; font-size:11px; font-weight:600; cursor:pointer; font-family:inherit; width:100%;">Edit</button>
             ${listBtnHtml(r, 'row')}
             <button data-group-delete-ask="${r.id}" title="Delete this reminder (moves to Trash)" aria-label="Delete reminder" style="border:1px solid #f3b4b4; background:var(--card); color:#c62828; border-radius:8px; padding:3px 6px; font-size:11px; font-weight:600; cursor:pointer; font-family:inherit;">Delete</button>
@@ -4614,7 +4457,7 @@
   }
   function renderGroupAlarm() {
     const ids = ensureGroup();
-    // Tabs: All · 1 · ✕ (replace the "Popups: …" badge on this screen;
+    // Tabs (replace the "Popups: …" badge on this screen;
     // the Praveen mode still applies and is changed in Settings).
     const byIdAll = new Map(reminders.map(x => [x.id, x]));
     const gfNow = settings.groupFilter || 'all';
@@ -4629,10 +4472,10 @@
     const segBtn = (mode, label) => `<button data-group-sort="${mode}" aria-pressed="${sortNow === mode}" style="border:none; border-left:${mode === 'due' ? '1px solid var(--line)' : 'none'}; background:${sortNow === mode ? 'var(--ember)' : '#fff'}; color:${sortNow === mode ? '#fff' : '#000'}; padding:4px 14px; font-size:12px; font-weight:600; cursor:pointer; font-family:inherit;">${label}</button>`;
     const badge = `<div style="background:var(--soft, #eef6f3); border-radius:10px; padding:4px; flex:1 1 100%;">
         <div style="display:flex; gap:3px;">${['all', 'one', '2p', '2', '3', '4', '5'].map(f => tabBtn(f)).join('')}</div>
-        <div style="display:flex; gap:3px; margin-top:3px;">${tabBtn('any')}${tabBtn('fold', 2.4)}${tabBtn('x')}<button data-group-ra="1" title="What Read aloud is reading" style="flex:1; border:none; border-radius:8px; padding:7px 0; font-size:13px; font-weight:700; cursor:pointer; font-family:inherit; background:${groupRA ? 'var(--ember)' : 'transparent'}; color:${groupRA ? '#ffffff' : 'var(--muted)'};">RA${readRunning ? ' &#128266;' : ''}</button></div>
+        <div style="display:flex; gap:3px; margin-top:3px;">${tabBtn('any')}${tabBtn('fold', 2.4)}<button data-group-ra="1" title="What Read aloud is reading" style="flex:1; border:none; border-radius:8px; padding:7px 0; font-size:13px; font-weight:700; cursor:pointer; font-family:inherit; background:${groupRA ? 'var(--ember)' : 'transparent'}; color:${groupRA ? '#ffffff' : 'var(--muted)'};">RA${readRunning ? ' &#128266;' : ''}</button></div>
       </div>
       ${!groupRA && gfNow === 'fold' && groupFolderOpen ? `<div style="flex:1 1 100%; display:flex; flex-wrap:wrap; gap:5px; justify-content:center; border:1px solid var(--line); border-radius:10px; padding:8px; background:#fff; margin-top:6px;">${folders.map(fo => `<button data-group-folder="${escapeHtml(fo)}" style="border:1.5px solid ${fo === settings.groupFolder ? 'var(--ember)' : 'var(--line)'}; background:${fo === settings.groupFolder ? 'var(--ember)' : '#fff'}; color:${fo === settings.groupFolder ? '#fff' : '#000'}; border-radius:14px; padding:4px 11px; font-size:12px; font-weight:600; cursor:pointer; font-family:inherit;">${escapeHtml(fo)}</button>`).join('')}</div>` : ''}
-      ${!groupRA ? `<div style="flex:1 1 100%; display:flex; justify-content:center; align-items:center; gap:8px; margin-top:8px; flex-wrap:wrap;"><span style="font-size:12px; color:var(--muted);">Sort</span><span style="display:inline-flex; border:1px solid var(--line); border-radius:14px; overflow:hidden;">${segBtn('regular', 'Regular')}${segBtn('due', 'Due')}</span>${gfNow !== 'x' ? `<button data-group-except-x="1" aria-pressed="${!!settings.groupExceptX}" title="Hide &#10005; marked reminders (P and PP always show)" style="border:1px solid ${settings.groupExceptX ? 'var(--ember)' : 'var(--line)'}; border-radius:14px; background:${settings.groupExceptX ? 'var(--ember)' : '#fff'}; color:${settings.groupExceptX ? '#fff' : '#000'}; padding:4px 14px; font-size:12px; font-weight:600; cursor:pointer; font-family:inherit; white-space:nowrap;">Except &#10005;</button>` : ''}</div>${gfNow === 'x' ? xCountHtml() : ''}` : ''}`;
+      ${!groupRA ? `<div style="flex:1 1 100%; display:flex; justify-content:center; align-items:center; gap:8px; margin-top:8px; flex-wrap:wrap;"><span style="font-size:12px; color:var(--muted);">Sort</span><span style="display:inline-flex; border:1px solid var(--line); border-radius:14px; overflow:hidden;">${segBtn('regular', 'Regular')}${segBtn('due', 'Due')}</span></div>` : ''}`;
     const matchingQueued = groupPool().filter(id => byIdAll.has(id) && groupFilterMatches(byIdAll.get(id))).length;
     const undoBtn = groupUndo ? `<button class="alarm-dismiss-btn" id="group-undo-btn" style="margin-top:12px; width:100%; border:1px solid var(--ember); color:var(--ember);">&#8592; Previous (undo last)</button>` : '';
     const footer = `
@@ -4641,26 +4484,23 @@
       <button class="alarm-dismiss-btn" id="pause-alerts-btn" style="margin-top:10px; width:100%;">Pause all alert popups</button>`;
     if (groupRA) return renderGroupRA(badge, footer, gfNow);
     if (!ids) {
-      // Everything left is on its 5-minute break from the group.
+      // Nothing due in this tab.
       return `
         <div class="alarm-overlay">
           <div class="alarm-card">
             ${nowBarHtml(false)}
             ${badge}
           ${popupReadHtml(true)}
-            ${!matchingQueued && gfNow !== 'all' ? `
+            
             <p class="alarm-title" style="font-size:18px; font-weight:700; margin-top:14px;">${gfNow === 'voice' ? 'No &#128266; marked reminders are due' : gfNow === 'star' ? 'No &#11088; star reminders are due' : `Nothing in ${escapeHtml(groupTabLabel(gfNow))} right now`}</p>
-            <p class="alarm-time">${alarmQueue.length} other reminder${alarmQueue.length === 1 ? '' : 's'} due.${settings.groupExceptX && gfNow !== 'x' ? ' &#10005; marked ones are hidden (Except &#10005; is on).' : ''}</p>
-            <button class="alarm-done-btn" data-group-filter="all" style="margin-top:10px; width:100%;">Show All</button>` : `
-            <p class="alarm-title" style="font-size:18px; font-weight:700; margin-top:14px;">Nothing left for the group</p>
-            <p class="alarm-time">${!matchingQueued && settings.groupExceptX ? '&#10005; marked reminders are hidden (Except &#10005; is on).' : `${matchingQueued} removed, waiting in the regular popup. They can rejoin the group 5 minutes after removal.`}</p>`}
+            <p class="alarm-time">${alarmQueue.length} other reminder${alarmQueue.length === 1 ? '' : 's'} due.</p>
+            ${gfNow !== 'all' ? '<button class="alarm-done-btn" data-group-filter="all" style="margin-top:10px; width:100%;">Show All</button>' : ''}
             ${footer}
           </div>
         </div>`;
     }
     const byId = new Map(reminders.map(x => [x.id, x]));
-    const held = groupPool().filter(id => !ids.includes(id) && isGroupHeld(id) && byId.has(id) && groupFilterMatches(byId.get(id))).length;
-    const after = matchingQueued - ids.length - held;
+    const after = matchingQueued - ids.length;
     const rows = ids.map(id => byId.get(id)).filter(Boolean).map(r => groupRowHtml(r, gfNow)).join('');
     const eligTotal = groupEligibleIds().length;
     const pageStart = groupPageStart();
@@ -4695,7 +4535,7 @@
             <button class="snooze-btn" data-group-all-four-am-ask="1">4 AM</button>
             <button class="snooze-btn" data-group-all-four-am-ask="1" data-group-hour="17">5 PM</button>
           </div>
-          <p class="queue-note">${Math.max(0, after)} more after this group${held ? ` &middot; ${held} removed (in regular popup now, back in group after 5 min)` : ''}</p>
+          <p class="queue-note">${Math.max(0, after)} more after this group</p>
           ${footer}
         </div>
       </div>`;
@@ -4763,7 +4603,6 @@
     return reminders
       .filter(r => !r.trashed && inFolder(r, name))
       .sort((a, b) => rankCmp(a, b)
-        || ((b.groupFirst ? 1 : 0) - (a.groupFirst ? 1 : 0))
         || (timeOrInf(a) - timeOrInf(b)));
   }
   function startFolderRun(name) {
@@ -4999,6 +4838,7 @@
   }
   function chgAskApply() { if (!condSelected().length || !chgList().length) return; condConfirm = true; render(); }
   function chgApply() {
+    const pOff = upBeforePOff();
     const s = condSelected();
     condConfirm = false;
     if (!s.length) { render(); return; }
@@ -5042,7 +4882,7 @@
         settings = Object.assign(cleanSettings(settings), { nowId: s[0].id, nowUpdated: now });
       }
     }
-    save();
+    upAfterPOff(pOff); save();
     selectedIds.clear();
     chgP = null; chgK = {}; chgSig = '';
     condUndo = snap;
@@ -5160,7 +5000,7 @@
     if (folderRun) return 'f:' + folderRun.folder + ':' + (folderRun.ids[0] || '');
     if (popupStyle === 'group' && !groupRegular && groupEditId) return 'ge:' + groupEditId;
     if (popupStyle === 'group' && !groupRegular && groupRA) return 'ra';
-    if (popupStyle === 'group' && !groupRegular) { const f = settings.groupFilter || 'all'; return 'g:' + f + ':' + (groupPage && groupPage.firstKey ? groupPage.firstKey[4] : '') + ':' + groupSortOf(settings.groupFilter || 'all') + ':' + (settings.groupExceptX ? 'ex' : '') + ':' + (settings.groupFolder || ''); }
+    if (popupStyle === 'group' && !groupRegular) { const f = settings.groupFilter || 'all'; return 'g:' + f + ':' + (groupPage && groupPage.firstKey ? groupPage.firstKey[4] : '') + ':' + groupSortOf(settings.groupFilter || 'all') + ':' + (settings.groupFolder || ''); }
     return 'r:' + (lockedAlarmId || '');
   }
   function render() {
@@ -5354,9 +5194,7 @@
       ${pendingBulkFolder ? renderBulkFolderConfirm() : ''}
       ${pendingGroup4AM ? renderGroup4AMConfirm() : ''}
       ${pendingGroupDown ? renderGroupDownConfirm() : ''}
-      ${pendingGroupUnmark ? renderGroupUnmarkConfirm() : ''}
       ${listOpenId ? renderListPopup() : ''}
-      ${pendingXSwap ? renderXSwap() : ''}
       ${condConfirm ? renderCondConfirm() : ''}
       ${folderDueAsk ? renderFolderDueAsk() : ''}
     `;
@@ -5372,9 +5210,7 @@
       return;
     }
     lastRootHtml = rootHtml; lastSidebarHtml = sidebarHtml;
-    const xScroll = (document.getElementById('x-swap-list') || {}).scrollTop || 0;
     root.innerHTML = rootHtml;
-    { const xl = document.getElementById('x-swap-list'); if (xl) xl.scrollTop = xScroll; }
     if (sidebarEl) sidebarEl.innerHTML = sidebarHtml;
 
     wireEvents();
@@ -6128,7 +5964,6 @@
     const r = reminders.find(r => r.id === id);
     if (!r) return;
     const res = resolvePriorityChoice(choice, r.priority, r.folders, true);
-    if (xGate([[id, res]], () => setAlarmPriority(id, choice))) return;
     r.priority = res.priority; r.folders = res.folders;
     r.updated = Date.now(); r.version = (r.version || 1) + 1; logChange(r.id, r.title);
     save();
@@ -6521,7 +6356,6 @@
   delegate('[data-popup-mode]', el => setPopupMode(el.dataset.popupMode));
   delegate('[data-group-filter]', el => setGroupFilter(el.dataset.groupFilter));
   delegate('[data-group-folder]', el => setGroupFolder(el.dataset.groupFolder));
-  delegate('[data-group-except-x]', () => toggleGroupExceptX());
   delegate('[data-group-sort]', el => setGroupSort(el.dataset.groupSort));
   delegate('[data-group-ra]', () => setGroupRA(true));
   delegate('[data-group-page]', el => groupPageStep(parseInt(el.dataset.groupPage, 10)));
@@ -6580,16 +6414,6 @@
     else if (id) groupSnoozeOne(id, 0, nextOccurrenceISO(h)); else render(); });
   delegate('#cancel-group-4am-btn', () => { pendingGroup4AM = null; pendingGroupHour = 4; render(); });
   delegate('[data-group-snooze]', el => snoozeGroup(parseInt(el.dataset.groupSnooze, 10)));
-  // ✕: out of this group for 5 minutes (in the ✕ tab it keeps its mark).
-  delegate('[data-group-remove]', el => removeFromGroup(el.dataset.groupRemove));
-  delegate('[data-group-unmark]', el => removeFromGroup(el.dataset.groupUnmark, true));
-  // Remove (✕ tab only): "Are you sure?", then the ✕ mark is removed.
-  delegate('[data-group-unmark-ask]', el => { pendingGroupUnmark = el.dataset.groupUnmarkAsk; render(); });
-  delegate('#confirm-group-unmark-btn', () => { const id = pendingGroupUnmark; pendingGroupUnmark = null; if (id) removeFromGroup(id, true); else render(); });
-  delegate('#cancel-group-unmark-btn', () => { pendingGroupUnmark = null; render(); });
-  delegate('[data-x-pick]', el => toggleXPick(el.dataset.xPick));
-  delegate('#confirm-x-swap-btn', () => confirmXSwap());
-  delegate('#cancel-x-swap-btn', () => cancelXSwap());
   delegate('#group-undo-btn', undoGroupAction);
   delegate('#group-show-new', () => groupShowNew());
   delegate('[data-unmark-ask]', el => { const k = el.dataset.unmarkAsk; if (!unmarkCount(k)) return; unmarkAsk = k; unmarkUndo = null; render(); });
