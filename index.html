@@ -84,7 +84,7 @@
     .header { flex-direction: row; align-items: baseline; justify-content: space-between; gap: 0; }
     .header-right { flex-direction: column; align-items: flex-end; width: auto; }
     .header-right-row { justify-content: flex-end; }
-    #app-root > .brand-logo { display: none; }
+    #app-root .brand-logo { display: none; }
     .desktop-greeting { display: block; font-size: 30px; font-weight: 700; color: var(--ink); margin: 2px 0 6px; }
     .dashboard-stats { grid-template-columns: repeat(3, 1fr); gap: 14px; margin-bottom: 26px; }
     .stat-card { border-radius: 14px; padding: 16px 18px; gap: 4px; }
@@ -134,7 +134,6 @@
 
   .trash-toggle { color: var(--muted); background: var(--line); }
   .trash-toggle.active { color: white; background: var(--ember); }
-  .priority-header-btn.active { background: #FF0000 !important; }
 
   .trash-header-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin: 4px 0 16px; }
   .trash-count-label { font-family: 'IBM Plex Sans', -apple-system, system-ui, sans-serif; font-size: 13px; color: var(--muted); margin: 0; }
@@ -180,22 +179,6 @@
   .settings-btn.secondary { background: var(--line); color: var(--ink); }
   .settings-btn:disabled { opacity: 0.5; cursor: not-allowed; }
 
-  .add-form { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin-bottom: 26px; }
-  .add-form input[type="text"] {
-    width: 100%; border: none; outline: none; font-family: 'IBM Plex Sans', sans-serif; font-size: 16px; color: var(--ink);
-    background: transparent; padding: 4px 2px 12px; border-bottom: 1px solid var(--line); margin-bottom: 12px;
-  }
-  .add-form input[type="text"]::placeholder { color: #b7ae9f; }
-  .add-row { display: flex; gap: 10px; align-items: center; font-family: 'IBM Plex Sans', -apple-system, system-ui, sans-serif; }
-  .add-row input[type="datetime-local"] {
-    flex: 1; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font-size: 13px;
-    color: var(--ink); background: var(--paper); font-family: 'IBM Plex Sans', -apple-system, system-ui, sans-serif;
-  }
-  .add-btn {
-    background: var(--ember); color: white; border: none; border-radius: 8px; padding: 9px 16px; font-size: 13px;
-    font-weight: 600; cursor: pointer; font-family: 'IBM Plex Sans', -apple-system, system-ui, sans-serif; white-space: nowrap;
-  }
-  .add-btn:active { background: #2ea89c; }
 
   .add-trigger-btn {
     width: 100%;
@@ -228,14 +211,6 @@
     display: flex; align-items: center; justify-content: center; cursor: pointer; color: transparent; transition: all 0.15s ease;
   }
   .pick-box { border-radius: 6px; }
-  .select-circle {
-    flex-shrink: 0; width: 24px; height: 24px; border-radius: 50%; border: 1.5px solid var(--muted);
-    display: flex; align-items: center; justify-content: center; cursor: pointer; color: transparent; transition: all 0.15s ease;
-    touch-action: manipulation; -webkit-tap-highlight-color: transparent;
-  }
-  .select-circle.checked { background: var(--select); border-color: var(--select); color: white; }
-  .select-circle svg { width: 13px; height: 13px; }
-  .select-circle:active { transform: scale(0.96); }
   .check.checked { background: var(--ember); border-color: var(--ember); color: white; }
   .pick-box.checked { background: var(--select); border-color: var(--select); color: white; }
   .check svg, .pick-box svg { width: 13px; height: 13px; }
@@ -436,27 +411,7 @@
     font-size: 13px; font-weight: 700; color: currentColor;
   }
 
-  .alarm-priority {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    background: var(--done-bg);
-    border-radius: 20px;
-    padding: 4px 12px 4px 4px;
-    margin: 0 0 14px;
-    font-family: 'IBM Plex Sans', -apple-system, system-ui, sans-serif;
-    font-size: 12px;
-    color: var(--ink);
-  }
-  .alarm-priority-dot {
-    width: 20px; height: 20px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
-    color: white; font-size: 10.5px; font-weight: 700;
-  }
 
-  .delete-btn {
-    flex-shrink: 0; background: none; border: none; color: var(--muted); font-size: 18px; cursor: pointer;
-    padding: 4px 6px; line-height: 1; font-family: 'IBM Plex Sans', -apple-system, system-ui, sans-serif;
-  }
 
   .empty-state { text-align: center; padding: 40px 20px; color: var(--muted); font-family: 'IBM Plex Sans', -apple-system, system-ui, sans-serif; font-size: 13.5px; }
   .empty-state .glyph { font-size: 30px; margin-bottom: 10px; opacity: 0.5; }
@@ -528,20 +483,10 @@
     padding: 4px 12px; border-radius: 14px; margin-bottom: 10px; background: var(--done-bg); color: var(--ink);
   }
   .popup-mode-badge.praveen { background: #FFE600; color: #000000; }
-  /* 🔊 mark: this reminder is read in "Only 🔊 marked" mode (synced) */
-  .readmark-btn { border:1.5px solid var(--ember); background:#fff; color:var(--ember); border-radius:12px; padding:2px 9px;
-    font-size:12px; cursor:pointer; font-family:inherit; flex-shrink:0; line-height:1.4; }
-  .readmark-btn.on { background:var(--ember); color:#fff; }
-  /* ⭐ mark (synced): shows in the ⭐ tab */
-  .starmark-btn { border:1.5px solid #c9a227; background:#fff; color:#b8901a; border-radius:12px; padding:2px 9px;
-    font-size:12px; cursor:pointer; font-family:inherit; flex-shrink:0; line-height:1.4; }
-  .starmark-btn.on { background:#f5c518; border-color:#c9a227; color:#000; }
   /* ↑ Move up inside the same priority (synced); the number is the level */
   .up-btn { border:1.5px solid #0F6E56; background:#fff; color:#0F6E56; border-radius:12px; padding:2px 9px; font-size:12px; font-weight:700;
     cursor:pointer; font-family:inherit; flex-shrink:0; line-height:1.4; min-width:44px; white-space:nowrap; }
   .up-btn.on { background:var(--ember); border-color:var(--ember); color:#04342C; }
-  .ra-star { background:#f5c518; color:#000; }
-  .read-chips-off { opacity:0.35; pointer-events:none; }
   /* RA tab in the group popup */
   .ra-ctl { display:flex; align-items:center; gap:8px; background:var(--ember-soft); border:1px solid #c9ece6; border-radius:12px;
     padding:8px 10px; font-size:12.5px; color:#085041; text-align:left; }
@@ -767,8 +712,7 @@
     lastSyncedAt = Date.now();
     try { localStorage.setItem('reminders_last_synced_at', String(lastSyncedAt)); } catch (e) {}
     // Only refresh the small status line — never a full redraw.
-    const el = document.querySelector('.sync-status');
-    if (el && typeof renderSyncStatus === 'function') el.outerHTML = renderSyncStatus();
+    patchSyncLine();
   }
 
   const root = document.getElementById('app-root');
@@ -833,11 +777,11 @@
     if (isTomorrow) return 'Tomorrow, ' + timeStr;
     return _fmtDateOpts.format(d) + ', ' + timeStr;
   }
-  // Same output as the old DOM-based version, without creating an element each call.
-  const _escMap = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '\u00a0': '&nbsp;' };
+  // Quotes are escaped too, so titles like 32" TV stay whole inside input boxes.
+  const _escMap = { '&': '&amp;', '"': '&quot;', '<': '&lt;', '>': '&gt;', '\u00a0': '&nbsp;' };
   function escapeHtml(str) {
     if (str === null || str === undefined) return '';
-    return String(str).replace(/[&<>\u00a0]/g, ch => _escMap[ch]);
+    return String(str).replace(/[&<>"\u00a0]/g, ch => _escMap[ch]);
   }
   function reminderTitleColor(r) {
     if ((r.priority || 3) === 1) return '#FF0000';
@@ -1046,8 +990,7 @@
   // 'x' saved opens on 1P (see cleanSettings). Old ✕ marks (groupFirst) stay
   // in the data but nothing reads them.
   const GROUP_FILTERS = ['all', 'one', '2p', '2', '3', '4', '5', 'any', 'fold'];
-  const GROUP_FILTER_LABELS = { all: '1P', one: '1', any: 'All', '2p': '2P', '2': '2', '3': '3', '4': '4', '5': '5', fold: 'Folder', star: '\u2b50', voice: '\ud83d\udd0a' };
-  function groupTabIsMarkList() { return false; } // no ⭐ / 🔊 tabs any more
+  const GROUP_FILTER_LABELS = { all: '1P', one: '1', any: 'All', '2p': '2P', '2': '2', '3': '3', '4': '4', '5': '5', fold: 'Folder' };
   let settings = { popupMode: 'all', popupModeUpdated: 0, groupFilter: 'all', groupFilterUpdated: 0, nowId: null, nowUpdated: 0,
                   groupFolder: 'General', groupFolderUpdated: 0, groupSort: {}, groupSortUpdated: 0 };
   function cleanSettings(s) {
@@ -1084,8 +1027,6 @@
     // Due PP and P are on top of every tab.
     if (inFolder(r, 'PP') || inFolder(r, 'P')) return true;
     const f = settings.groupFilter || 'all';
-    if (f === 'voice') return !!r.readMark;
-    if (f === 'star') return !!r.starMark;
     if (f === 'one') {
       const fl = folderListOf(r.folders);
       return (r.priority || 3) === 1 && !fl.includes('PP') && !fl.includes('P') && !fl.includes('Priority');
@@ -1113,7 +1054,6 @@
     if (f === 'fold' && settings.groupFilter === 'fold' && !groupRA) { groupFolderOpen = !groupFolderOpen; render(); return; }
     groupFolderOpen = (f === 'fold');
     groupPage = null; // switching tab always opens a fresh first 10
-    readPageLast = null; readPageJump = null; readPageResume = null; readPageRound = 1;
     if (groupRA) { groupRA = false; try { localStorage.setItem(GROUP_RA_KEY, '0'); } catch (e) {} if (f === settings.groupFilter) { groupIds = null; render(); return; } }
     if (!GROUP_FILTERS.includes(f) || f === settings.groupFilter) { groupIds = null; render(); return; }
     settings = Object.assign(cleanSettings(settings), { groupFilter: f, groupFilterUpdated: Date.now() });
@@ -1131,7 +1071,6 @@
     settings = Object.assign(cleanSettings(settings), { groupFolder: name, groupFolderUpdated: Date.now() });
     groupPage = null; groupIds = null; groupUndo = null;
     if (readTabDone.fold) { readTabDone.fold = new Set(); readTabLap.fold = 1; saveReadTabDone(); }
-    readPageLast = null; readPageJump = null; readPageResume = null; readPageRound = 1;
     save(); render();
   }
   function setGroupSort(mode) {
@@ -1140,7 +1079,6 @@
     if (mode === 'regular') gs[f] = 'regular'; else delete gs[f];
     settings = Object.assign(cleanSettings(settings), { groupSort: gs, groupSortUpdated: Date.now() });
     groupPage = null; groupIds = null; groupUndo = null; // rebuild the page in the new order
-    readPageLast = null; readPageJump = null; readPageResume = null; readPageRound = 1;
     save(); render();
   }
   function popupAllowed(r) {
@@ -1213,134 +1151,28 @@
     pendingJumpId = id;
     render();
   }
-  /* ---------------- Read aloud ----------------
-     Reads due, unchecked reminders aloud, oldest due first.
-     Chips: a priority (1, 2P, 2, 3, 4, 5) reads due reminders with that
-     priority; PP / P read due reminders tagged PP / P; 1P reads due 1P
-     reminders plus every due reminder tagged PP or P. Several chips = any
-     of them. It remembers which ones it has read (per device), so Read
-     after Stop carries on where it left off; after the last one it goes
-     back to 1 and keeps going round until Stop. A reminder snoozed and due
-     again counts as new (its due time changed). */
-  const READ_OPTS = ['1P', '1', '2P', '2', '3', '4', '5', 'PP', 'P'];
-  const READ_PICKS_KEY = 'reminders_read_picks_v1';
-  const READ_DONE_KEY = 'reminders_read_done_v1';
   const READ_SPEED_KEY = 'reminders_read_speed_v1';
   function readLoad(key, fallback) { try { const v = JSON.parse(localStorage.getItem(key)); return v == null ? fallback : v; } catch (e) { return fallback; } }
   function readSaveKey(key, v) { try { localStorage.setItem(key, JSON.stringify(v)); } catch (e) {} }
   let readPanelOpen = false;
-  let readPicks = (readLoad(READ_PICKS_KEY, ['1P']) || []).filter(x => READ_OPTS.includes(x));
   let readSpeed = [0.8, 1, 1.3].includes(readLoad(READ_SPEED_KEY, 1)) ? readLoad(READ_SPEED_KEY, 1) : 1;
   // Repeat each reminder 1-5 times before going to the next (this device).
-  // Applies to normal, PP / P take-over and ⭐ star reads. A reminder read
+  // Applies to normal, PP / P take-over reads. A reminder read
   // 3 times still counts as one reminder (for "every 5th" and Read carries on).
   const READ_REPEAT_KEY = 'reminders_read_repeat_v1';
   let readRepeat = (() => { const v = parseInt(readLoad(READ_REPEAT_KEY, 1), 10); return v >= 1 && v <= 5 ? v : 1; })();
   let readRepNow = 0; // which repeat is being spoken now (0 = not repeating)
   function setReadRepeat(v) { v = parseInt(v, 10); if (!(v >= 1 && v <= 5)) v = 1; readRepeat = v; readSaveKey(READ_REPEAT_KEY, v); render(); }
   function readRepSuffix() { return (readRunning && readRepeat > 1 && readRepNow) ? ` · ${readRepNow} of ${readRepeat}` : ''; }
-  let readDone = new Set(readLoad(READ_DONE_KEY, []));
   const READ_HISTORY_KEY = 'reminders_read_history_v1';
   let readHistory = (readLoad(READ_HISTORY_KEY, []) || []).filter(h => h && h.id); // newest first
   function noteRead(r) {
     readHistory = [{ id: r.id, at: Date.now() }].concat(readHistory.filter(h => h.id !== r.id)).slice(0, 50);
     readSaveKey(READ_HISTORY_KEY, readHistory);
   }
-  let readRunning = false, readStopFlag = false, readCurrentId = null, readMsg = '', readLap = 1;
+  let readRunning = false, readStopFlag = false, readCurrentId = null, readMsg = '';
   const readSupported = typeof window !== 'undefined' && 'speechSynthesis' in window && typeof SpeechSynthesisUtterance !== 'undefined';
 
-  // "Only 🔊 marked" mode (this device). The marks themselves live on the
-  // reminders and sync.
-  const READ_ONLY_MARKED_KEY = 'reminders_read_only_marked_v1';
-  let readOnlyMarked = readLoad(READ_ONLY_MARKED_KEY, false) === true;
-  function setReadOnlyMarked(on) {
-    readOnlyMarked = !!on; readSaveKey(READ_ONLY_MARKED_KEY, readOnlyMarked);
-    readStartOver(); // new choice -> start from 1
-    render();
-  }
-  function toggleReadMark(id) {
-    const r = reminders.find(x => x.id === id);
-    if (!r) return;
-    r.readMark = !r.readMark;
-    r.updated = Date.now(); r.version = (r.version || 1) + 1;
-    logChange(r.id, r.title);
-    save();
-    render();
-  }
-  function readMarkBtnHtml(r) {
-    return ''; // 🔊 mark removed: every reminder is read
-    const on = !!r.readMark;
-    return `<button type="button" class="readmark-btn ${on ? 'on' : ''}" data-read-mark="${r.id}" title="${on ? 'Unmark (not read in Only \ud83d\udd0a marked)' : 'Mark for Read aloud'}" aria-pressed="${on}">&#128266;</button>`;
-  }
-  // ⭐ Star mark: lives on the reminder and syncs, like the 🔊 mark.
-  // Everywhere: PP on -> P + star + read; P on -> star + read; star on -> read.
-  // Only when switched on; switching off leaves the other marks alone.
-  function markForNewPTags(r, oldList, newList) {
-    const was = folderListOf(oldList), now = folderListOf(newList);
-    // ⭐ / 🔊 marks removed: nothing to switch on.
-  }
-  function toggleStarMark(id, alsoRead) {
-    const r = reminders.find(x => x.id === id);
-    if (!r) return;
-    r.starMark = !r.starMark;
-    if (r.starMark) r.readMark = true; // star on -> read on (everywhere)
-    r.updated = Date.now(); r.version = (r.version || 1) + 1;
-    logChange(r.id, r.title);
-    save();
-    render();
-  }
-  /* ---- Unmark all 🔊 / ⭐ ----
-     Removes the read or the star mark from every reminder (due and not
-     yet due). Asks "Are you sure?" first; Undo for 10 seconds after. Only
-     the mark changes: tags, priority, folders and times stay. */
-  let unmarkAsk = null;   // 'r' or 's' waiting on "Are you sure?"
-  let unmarkUndo = null;  // { k, ids }
-  let unmarkUndoTimer = null;
-  function unmarkField(k) { return k === 's' ? 'starMark' : 'readMark'; }
-  function unmarkCount(k) { const f = unmarkField(k); return reminders.filter(r => !r.trashed && r[f]).length; }
-  function unmarkAll(k) {
-    const f = unmarkField(k), now = Date.now(), ids = [];
-    reminders.forEach(r => { if (!r.trashed && r[f]) { r[f] = false; r.updated = now; r.version = (r.version || 1) + 1; ids.push(r.id); } });
-    unmarkAsk = null;
-    unmarkUndo = ids.length ? { k, ids } : null;
-    clearTimeout(unmarkUndoTimer);
-    unmarkUndoTimer = setTimeout(() => { unmarkUndo = null; render(); }, 10000);
-    save(); render();
-  }
-  function unmarkUndoNow() {
-    if (!unmarkUndo) return;
-    const f = unmarkField(unmarkUndo.k), now = Date.now(), set = new Set(unmarkUndo.ids);
-    reminders.forEach(r => { if (set.has(r.id)) { r[f] = true; r.updated = now; r.version = (r.version || 1) + 1; } });
-    unmarkUndo = null; clearTimeout(unmarkUndoTimer);
-    save(); render();
-  }
-  function unmarkRowHtml(center) {
-    const nr = unmarkCount('r'), ns = unmarkCount('s');
-    const btn = (k, n, label, st) => `<button type="button" data-unmark-ask="${k}" style="${st} border-radius:14px; padding:5px 12px; font-size:12px; font-weight:700; cursor:pointer; font-family:inherit; ${n ? '' : 'opacity:.5;'}">${label} (${n})</button>`;
-    let extra = '';
-    if (unmarkAsk) {
-      const n = unmarkCount(unmarkAsk), icon = unmarkAsk === 's' ? '&#11088;' : '&#128266;';
-      extra = `<div style="margin-top:10px; border:1.5px solid #E24B4A; background:#FCEBEB; color:#791F1F; border-radius:10px; padding:10px; text-align:center; font-size:13px;">
-        <b>Are you sure?</b><br>Remove ${icon} from all ${n} reminder${n === 1 ? '' : 's'} (due and not yet due)?<br>
-        <button type="button" data-unmark-yes="1" style="border:none; border-radius:8px; padding:6px 14px; font-size:12.5px; font-weight:700; margin:8px 4px 0; background:#E24B4A; color:#fff; cursor:pointer; font-family:inherit;">Yes, unmark</button>
-        <button type="button" data-unmark-cancel="1" style="border:1px solid var(--line); border-radius:8px; padding:6px 14px; font-size:12.5px; font-weight:700; margin:8px 4px 0; background:#fff; color:#000; cursor:pointer; font-family:inherit;">Cancel</button></div>`;
-    } else if (unmarkUndo) {
-      extra = `<div style="margin-top:8px; text-align:center; font-size:12px; color:#085041;">${unmarkUndo.k === 's' ? '&#11088; Star' : '&#128266; Read'} removed from ${unmarkUndo.ids.length} reminder${unmarkUndo.ids.length === 1 ? '' : 's'} &middot; <button type="button" data-unmark-undo="1" class="read-speed" style="border-color:var(--select); color:var(--select);">Undo</button></div>`;
-    }
-    return `<div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-top:8px; ${center ? 'justify-content:center;' : ''}">
-        <span style="font-size:12px; color:var(--select); font-weight:700;">Unmark all</span>
-        ${btn('r', nr, '&#128266; Read', 'border:1.5px solid var(--ember); background:#e7f7f4; color:#085041;')}
-        ${btn('s', ns, '&#11088; Star', 'border:1.5px solid #EF9F27; background:#FAEEDA; color:#633806;')}
-      </div>${extra}`;
-  }
-  function starMarkBtnHtml(r, wide, inGroup) {
-    return ''; // ⭐ mark removed
-    const on = !!r.starMark;
-    // Group popup: star on also turns on the read mark.
-    if (inGroup) return `<button type="button" class="starmark-btn ${on ? 'on' : ''}" data-group-star-mark="${r.id}" title="${on ? 'Unmark star' : 'Star (also marks for Read aloud)'}" aria-pressed="${on}">&#11088;</button>`;
-    if (wide) return `<button type="button" class="starmark-btn ${on ? 'on' : ''}" data-star-mark="${r.id}" aria-pressed="${on}" style="width:100%; padding:7px; border-radius:8px; margin-bottom:6px; font-weight:700;">${on ? '&#11088; Star reminder (tap to unmark)' : '&#11088; Mark as star'}</button>`;
-    return `<button type="button" class="starmark-btn ${on ? 'on' : ''}" data-star-mark="${r.id}" title="${on ? 'Unmark star' : 'Star (shows in the \u2b50 tab)'}" aria-pressed="${on}">&#11088;</button>`;
-  }
   /* ---- ↑ Move up (order inside the same priority) ----
      upLevel = the level used for sorting (starts at 0, no limits either way).
      upTaps  = ↑ taps since the last snooze; they count from the next snooze,
@@ -1409,24 +1241,8 @@
     if (settings.popupMode === 'notpraveen') return !isPraveen;
     return true;
   }
-  function readMatches(r) {
-    if (!readModeAllows(r)) return false; // Popups: All / Except Praveen / Only Praveen
-    if (readOnlyMarked && !r.readMark) return false; // Only marked = marked AND the chips
-    const key = String(priorityKey(r.priority, r.folders));
-    const pp = inFolder(r, 'PP'), p = inFolder(r, 'P');
-    return readPicks.some(c => c === 'PP' ? pp : c === 'P' ? p : c === '1P' ? (key === '1P' || pp || p) : key === c);
-  }
-  function readQueue() {
-    return reminders
-      .filter(r => !r.trashed && !r.done && r.when && isDue(r) && !r.starMark && readMatches(r)) // ⭐ ones are read only in star turns
-      .sort((a, b) => parseTime(a.when) - parseTime(b.when));
-  }
-  /* Priority take-over while reading:
-     any due PP  -> read only due PP, "Double priority. <title>", round and round
-     else any due P (not PP) -> only those, "Priority reminder. <title>"
-     else normal reading, carrying on where it left off.
-     Overrides the chips; cuts in mid-sentence; back to back, no pauses. */
-  const READ_RANK = { n: 0, p: 1, pp: 2 };
+  // While reading: any due PP is read first, then any due P, round and round;
+  // otherwise the selected tab, carrying on where it left off.
   let readCurrentLevel = 'n';
   const readPrioIdx = { pp: 0, p: 0 };
   function readDueLive(r) { return !r.trashed && !r.done && r.when && isDue(r); }
@@ -1444,17 +1260,9 @@
     const n = readPriorityPool(level).length;
     return (level === 'pp' ? '\ud83d\udd34 Double priority' : '\ud83d\udd35 Priority') + ` \u00b7 repeating ${n} reminder${n === 1 ? '' : 's'} until snoozed`;
   }
-  // ⭐ no longer has its own turns in Read aloud: stars are read in their
-  // normal place in the selected tab (pick the ⭐ tab to read only stars).
-  function saveReadDone() {
-    const live = new Set(reminders.map(readKeyOf));
-    readDone = new Set([...readDone].filter(k => live.has(k.replace(/#2$/, ''))));
-    readSaveKey(READ_DONE_KEY, [...readDone]);
-  }
   // Only the reminder's own text is spoken; number, priority and due time
   // are shown in the panel instead.
   function readLine(r) { return String(r.title || '').trim() || 'Untitled reminder'; }
-  // ⭐ reminders are read with "Star reminder." in front, in every tab.
   function readTabText(r) { return readLine(r); }
 
   /* ---- Google voice (plays as real audio, so it keeps going with the
@@ -1665,9 +1473,11 @@
       if (k !== readRAKey) { readRAKey = k; render(); return; }
     }
     const st = document.querySelector('.read-status');
-    if (st) st.textContent = readStatusText();
+    // Text changed here directly: have the next redraw refresh that part too.
+    const setLine = (el, t) => { if (el.textContent === t) return; el.textContent = t; const p = el.closest('[data-sec]'); if (p) touchedSecs.add(p.dataset.sec); for (let n = el; n && n !== p; n = n.parentNode) if (n._piece) touchedNodes.add(n); };
+    if (st) setLine(st, readStatusText());
     const pst = document.querySelector('.popup-read-status');
-    if (pst) pst.textContent = readStatusText();
+    if (pst) setLine(pst, readStatusText());
     const ptg = document.getElementById('popup-read-toggle');
     if (ptg) { const on = readIsOn(); ptg.classList.toggle('on', on); ptg.innerHTML = on ? '&#9632; Stop' : '&#9654; Read'; ptg.title = on ? 'Stop reading aloud' : 'Start Read aloud'; }
     const go = document.getElementById('read-go-btn');
@@ -1681,14 +1491,7 @@
   // 3. If the reminder being read is snoozed / checked / deleted, stop that
   // line straight away and go on to the next one.
   let readSkipFlag = false;
-  /* ---- Read this tab ----
-     On: Read aloud reads only the Group popup tab last picked (All / 1 /
-     ⭐ / 🔊), in the group's order (priority, then oldest due), going round.
-     Each tab keeps its own bookmark. No ⭐ every-5th turns. Due PP / P
-     still take over. Chips and "Only 🔊 marked" are ignored. This device. */
-  const READ_TAB_KEY = 'reminders_read_tab_v1';
   const READ_TAB_DONE_KEY = 'reminders_read_tab_done_v1';
-  let readTabMode = readLoad(READ_TAB_KEY, false) === true;
   let readTabDone = (() => { const o = readLoad(READ_TAB_DONE_KEY, {}) || {}; const out = {};
     GROUP_FILTERS.forEach(f => { out[f] = new Set(Array.isArray(o[f]) ? o[f] : []); }); return out; })();
   const readTabLap = {}; GROUP_FILTERS.forEach(f => { readTabLap[f] = 1; });
@@ -1711,49 +1514,6 @@
     settings.groupFilter = keep;
     return list;
   }
-  function setReadTabMode(on) { readTabMode = !!on; readSaveKey(READ_TAB_KEY, readTabMode); render(); }
-  /* ---- Read this tab = read this page ----
-     On, and the Group popup is on screen: Read aloud reads only the rows on
-     the page shown, round and round. A PP that falls due is put on top of
-     the page and read straight away; P that fall due take their normal
-     place. No separate PP / P take-over and no ⭐ every-5th while reading a
-     page. Regular popup, RA tab or no popup: normal reading. */
-  let readPageLast = null;   // last row read on the page (carry on after it)
-  let readPageJump = null;   // PP just put on top: read it next
-  let readPageResume = null; // where to carry on after the jump
-  let readPageRound = 1;
-  // Replaced by reading the selected tab (see readAloudStart). Always off.
-  function readPageMode() { return false; }
-  function readPageRows() {
-    const ids = (ensureGroup() || []).concat(groupHiddenLive()); // waiting PP / P are read at once
-    const byId = new Map(reminders.map(x => [x.id, x]));
-    return ids.map(id => byId.get(id)).filter(r => r && !r.trashed && !r.done && r.when && isDue(r))
-      .sort((a, b) => groupKeyCmp(groupKey(a), groupKey(b)));
-  }
-  function readPageText(r) {
-    if (inFolder(r, 'PP')) return readPrioText('pp', r);
-    if (inFolder(r, 'P')) return readPrioText('p', r);
-    return readLine(r);
-  }
-  function readPageLabel(n) {
-    const f = settings.groupFilter || 'all';
-    const start = groupPageStart() + 1;
-    return `${readTabLabel(f)} tab \u00b7 page ${start}\u2013${start + Math.max(0, n - 1)}`;
-  }
-  // A PP / P just fell due: if it landed on the page being read, read it now.
-  function readPageNewlyDue(list) {
-    if (!readPageMode() || !list.length) return;
-    const rows = readPageRows();
-    const hit = rows.find(r => list.some(x => x.id === r.id));
-    if (!hit) return;
-    readPageJump = hit.id;
-    if (readRunning && readCurrentLevel === 'g' && readCurrentId !== hit.id) {
-      readSkipFlag = true;
-      try { window.speechSynthesis.cancel(); } catch (e) {}
-      if (readAudioStopCurrent) readAudioStopCurrent();
-    }
-  }
-  function readTabStartOver() { readPageLast = null; readPageJump = null; readPageResume = null; readPageRound = 1; readMsg = ''; }
   function readCheckCurrent() {
     if (!readRunning || !readCurrentId || readSkipFlag) return;
     const level = readLevel();
@@ -1802,8 +1562,7 @@
         quickFails = 0; noteRead(r);
         continue;
       }
-      // Normal reading: only the Group popup tab that is selected (All / 1 /
-      // ⭐ / 🔊), in the tab's order, round and round. Each tab keeps its own
+      // Normal reading: only the Group popup tab that is selected (1P, 1, 2P …), in the tab's order, round and round. Each tab keeps its own
       // place, so switching back carries on where that tab left off.
       readCurrentLevel = 'n';
       const tab = readTabNow();
@@ -1865,15 +1624,15 @@
   // Laptops keep reading in the background.
   const readIsPhone = (navigator.userAgentData && navigator.userAgentData.mobile) || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
   let readResumeOnShow = false;
-  /* Auto-start: when a PP, P or 🔊 marked reminder falls due, start
+  /* Auto-start: when a PP or P reminder, or one in the selected tab, falls due, start
      reading by itself (setting on this device, on by default).
      - Browsers only let a page speak by itself after it has been tapped
        once since it was opened; until then we show "Tap anywhere…".
      - After you tap Stop, it won't start again for the ones already due
        then; only a reminder that falls due later starts it again. */
   const READ_AUTO_KEY = 'reminders_read_auto_v1';
-  // After you tap Stop, nothing starts reading by itself (not PP, P or
-  // 🔊 falling due) until you tap ▶ Read again. Kept on this device.
+  // After you tap Stop, nothing starts reading by itself (not PP or
+  // P falling due) until you tap ▶ Read again. Kept on this device.
   const READ_HELD_KEY = 'reminders_read_held_v1';
   let readUserStopped = readLoad(READ_HELD_KEY, false) === true;
   function setReadUserStopped(v) { readUserStopped = !!v; readSaveKey(READ_HELD_KEY, readUserStopped); }
@@ -1927,14 +1686,9 @@
   function readStartOver() {
     readAloudStop();
     readAutoSuppress = new Set(readTriggerKeys());
-    readDone = new Set(); readLap = 1; readMsg = ''; saveReadDone();
+    readMsg = '';
     const t = readTabNow(); readTabDone[t] = new Set(); readTabLap[t] = 1; saveReadTabDone();
     setTimeout(render, 30);
-  }
-  function toggleReadPick(c) {
-    readPicks = readPicks.includes(c) ? readPicks.filter(x => x !== c) : readPicks.concat([c]);
-    readSaveKey(READ_PICKS_KEY, readPicks);
-    readStartOver(); // new choice → start from 1
   }
   function setReadSpeed(v) { readSpeed = v; readSaveKey(READ_SPEED_KEY, v); render(); }
   function readStatusText() {
@@ -1955,10 +1709,6 @@
   }
   // Small Read / Stop toggle shown inside the regular and group popups.
   function readIsOn() { return readRunning && !readStopFlag; }
-  function readTabSwitchHtml() {
-    return `<span style="display:inline-flex; align-items:center; gap:6px;"><span style="font-size:12px; color:var(--select); font-weight:700;">Read this tab</span>
-      <button type="button" class="read-speed ${readTabMode ? 'on' : ''}" data-read-tab="1">On</button><button type="button" class="read-speed ${!readTabMode ? 'on' : ''}" data-read-tab="0">Off</button></span>`;
-  }
   function popupReadHtml(inGroup) {
     const on = readIsOn();
     return `<div style="display:flex; justify-content:center; align-items:center; gap:8px; flex-wrap:wrap; margin-top:8px;"><button type="button" class="popup-read-tg ${on ? 'on' : ''}" id="popup-read-toggle" title="${on ? 'Stop reading aloud' : 'Start Read aloud'}">${on ? '&#9632; Stop' : '&#9654; Read'}</button>${inGroup ? `<button type="button" class="read-speed" data-read-tab-reset="1" title="Start the selected tab again from 1">&#8634; Start over</button>` : ''}</div>
@@ -2021,8 +1771,20 @@
 
   /* ---------------- local persistence ---------------- */
   let dataRevision = 0;
+  // The write to this device's storage happens right after the tap has been
+  // drawn (at most 1/20 s later), or at once if the app is being left.
+  let writeTimer = null;
   function saveLocal() {
     dataRevision++;
+    if (document.visibilityState === 'hidden') { writeLocal(); return; }
+    if (writeTimer === null) writeTimer = setTimeout(writeLocal, 50);
+  }
+  function flushLocal() { if (writeTimer !== null) writeLocal(); }
+  window.addEventListener('pagehide', flushLocal);
+  window.addEventListener('beforeunload', flushLocal);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushLocal(); }, true);
+  function writeLocal() {
+    clearTimeout(writeTimer); writeTimer = null;
     try { localStorage.setItem(LOCAL_KEY, JSON.stringify(dataPayload())); }
     catch (e) { console.error('Local save failed', e); }
   }
@@ -2096,6 +1858,7 @@
   }
 
   function save() {
+    if (drawMemo) drawMemo.clear();
     allSynced = false;
     enforceTagRules(reminders, folders);
     upNormalize();
@@ -2128,8 +1891,7 @@
     // The Sync settings panel's buttons depend on connection state, so
     // redraw fully while it's open; otherwise just swap the status line.
     if (showSettings) { render(); return; }
-    const el = root.querySelector('.sync-status');
-    if (el) el.outerHTML = renderSyncStatus();
+    patchSyncLine();
   }
 
   function ensureTokenClient() {
@@ -2358,7 +2120,10 @@
 
   // On connect: pull whatever's in Drive (if anything) as the starting point,
   // merging by version so neither device's data is lost.
+  let firstSyncInFlight = false, firstSyncAt = 0;
   async function syncFromDrive() {
+    if (firstSyncInFlight) return;
+    firstSyncInFlight = true; firstSyncAt = Date.now();
     try {
       setDriveStatus('syncing');
       const file = await findDriveFile();
@@ -2379,6 +2144,8 @@
       setDriveStatus('synced');
     } catch (e) {
       setDriveStatus('error', e.message || String(e));
+    } finally {
+      firstSyncInFlight = false;
     }
   }
 
@@ -2497,7 +2264,11 @@
   let pullInFlight = false;
   async function pullFromDrive() {
     if (!accessToken) { ensureConnected(); return; }
-    if (!driveFileId || pullInFlight || pushInFlight) return;
+    if (pullInFlight || pushInFlight) return;
+    if (!driveFileId) { // the first sync failed (bad signal): try it again every 10 s
+      if (!firstSyncInFlight && Date.now() - firstSyncAt > 10000) await syncFromDrive();
+      return;
+    }
     pullInFlight = true;
     try {
       const v = await getRemoteVersion();
@@ -2532,7 +2303,7 @@
   /* =========================================================
      REMINDER LOGIC
      ========================================================= */
-  function addReminder(title, when, priority, folderList, readMark, starMark) {
+  function addReminder(title, when, priority, folderList) {
     reminders.unshift({
       id: 'r' + Date.now() + Math.random().toString(36).slice(2, 7),
       title: title.trim(),
@@ -2544,8 +2315,6 @@
       trashed: false,
       trashedAt: null,
       folders: (folderList && folderList.length) ? folderList.slice() : ['General'],
-      readMark: !!readMark,
-      starMark: !!starMark,
       version: 1,
       created: Date.now(),
       updated: Date.now()
@@ -2553,12 +2322,8 @@
     save();
     render();
   }
-  let addReadMark = false;
-  let addStarMark = false;
   function openAddPopup() {
     showAddPopup = true;
-    addReadMark = false;
-    addStarMark = false;
     addPriority = 1;
     addFolders = ['General'];
     // Default to 1P = Priority 1 + Priority folder.
@@ -2607,7 +2372,7 @@
     const priority = addPriority;
     const folderList = addFolders;
     showAddPopup = false;
-    addReminder(title, when, priority, folderList, false, false);
+    addReminder(title, when, priority, folderList);
   }
   let changeHistory = []; // persisted locally and synced via Drive, same as reminders/folders
   function logChange(id, title) {
@@ -2621,26 +2386,6 @@
     r.suppressedUntil = null; upNoteSnooze(r); r.done = false; r.completedAt = null;
     r.updated = Date.now(); r.version = (r.version || 1) + 1; logChange(r.id, r.title);
    
-    save();
-    render();
-  }
-  function quickSnoozeTomorrow(id) {
-    const r = reminders.find(r => r.id === id);
-    if (!r) return;
-    // Counts from the current time, not the old due time.
-    r.when = new Date(Date.now() + 24 * 60 * 60000).toISOString();
-    r.suppressedUntil = null; upNoteSnooze(r); r.done = false; r.completedAt = null;
-    r.updated = Date.now(); r.version = (r.version || 1) + 1; logChange(r.id, r.title);
-    save();
-    render();
-  }
-  function quickSnoozeDayAfterTomorrow(id) {
-    const r = reminders.find(r => r.id === id);
-    if (!r) return;
-    // Counts from the current time, not the old due time.
-    r.when = new Date(Date.now() + 48 * 60 * 60000).toISOString();
-    r.suppressedUntil = null; upNoteSnooze(r); r.done = false; r.completedAt = null;
-    r.updated = Date.now(); r.version = (r.version || 1) + 1; logChange(r.id, r.title);
     save();
     render();
   }
@@ -2728,12 +2473,6 @@
     `;
   }
 
-  function setPriority(id, priority) {
-    const r = reminders.find(r => r.id === id);
-    if (r) { r.priority = priority; r.updated = Date.now(); r.version = (r.version || 1) + 1; logChange(r.id, r.title); }
-    save();
-    render();
-  }
   function requestPriorityChange(id, priority) {
     // Tapping a priority on a card that's part of a multi-selection changes
     // every selected reminder (after the "Are you sure" step).
@@ -2787,7 +2526,7 @@
       r.when = whenValue ? new Date(whenValue).toISOString() : null;
       keepForcedIfSameTime(r, wasForced, oldWhen);
       if (liveEditPriority) r.priority = liveEditPriority;
-      if (liveEditFolders) { markForNewPTags(r, r.folders, liveEditFolders); r.folders = liveEditFolders; }
+      if (liveEditFolders) { r.folders = liveEditFolders; }
       r.suppressedUntil = null;
       r.updated = Date.now(); r.version = (r.version || 1) + 1; logChange(r.id, r.title);
     }
@@ -2925,7 +2664,7 @@
     if (context === 'edit' && isMultiTarget(id)) { requestBulkFolder(id, name, false); return; }
     if (context === 'add') {
       if (tagTurnsOnP1(addFolders, name)) addPriority = 1;
-      if (tagTurnsOnP1(addFolders, name)) { addStarMark = true; addReadMark = true; } addFolders = applyTagToggle(addFolders, name, false);
+      addFolders = applyTagToggle(addFolders, name, false);
     } else if (context === 'filter') {
       if (folderFilterSelection.includes(name)) folderFilterSelection = folderFilterSelection.filter(f => f !== name);
       else folderFilterSelection = folderFilterSelection.concat([name]);
@@ -2946,7 +2685,7 @@
       if (!r) return;
       const cur = folderListOf(r.folders);
       if (tagTurnsOnP1(cur, name)) r.priority = 1;
-      r.folders = applyTagToggle(cur, name, false); markForNewPTags(r, cur, r.folders);
+      r.folders = applyTagToggle(cur, name, false);
       r.updated = Date.now(); r.version = (r.version || 1) + 1; logChange(r.id, r.title);
       upAfterPOff(pOff); save();
     }
@@ -3009,7 +2748,7 @@
       const cur = folderListOf(r.folders);
       if (cur.includes(name) === add) return; // already in the wanted state
       if (tagTurnsOnP1(cur, name)) r.priority = 1;
-      r.folders = applyTagToggle(cur, name, fallbackGeneral); markForNewPTags(r, cur, r.folders);
+      r.folders = applyTagToggle(cur, name, fallbackGeneral);
       r.updated = Date.now(); r.version = (r.version || 1) + 1; logChange(r.id, r.title);
     });
     upAfterPOff(pOff); save();
@@ -3046,7 +2785,7 @@
     ensureFolderExists(name);
     if (context === 'add') {
       if (tagTurnsOnP1(addFolders, name)) addPriority = 1;
-      if (tagTurnsOnP1(addFolders, name)) { addStarMark = true; addReadMark = true; } addFolders = applyTagToggle(addFolders, name, false);
+      addFolders = applyTagToggle(addFolders, name, false);
     } else if (context === 'alarmeditdraft') {
       const cur = alarmEditFolders || ['General'];
       if (tagTurnsOnP1(cur, name)) alarmEditPriority = 1;
@@ -3060,7 +2799,7 @@
       if (!r) return;
       const cur = folderListOf(r.folders);
       if (tagTurnsOnP1(cur, name)) r.priority = 1;
-      r.folders = applyTagToggle(cur, name, true); markForNewPTags(r, cur, r.folders);
+      r.folders = applyTagToggle(cur, name, true);
       r.updated = Date.now(); r.version = (r.version || 1) + 1; logChange(r.id, r.title);
       upAfterPOff(pOff); save();
     }
@@ -3320,11 +3059,6 @@
       </div>` : ''}`;
   }
 
-  function removeReminder(id) {
-    reminders = reminders.filter(r => r.id !== id);
-    save();
-    render();
-  }
   function togglePick(id) {
     if (selectedIds.has(id)) selectedIds.delete(id); else selectedIds.add(id);
     render();
@@ -3353,21 +3087,6 @@
     praveenToggleOn = false;
     pBothToggleOn = false; ppToggleOn = false;
     render();
-  }
-  function applyBulkSnooze(minutes) {
-    const target = new Date(Date.now() + minutes * 60000).toISOString();
-    reminders.forEach(r => { if (selectedIds.has(r.id)) { r.when = target; r.suppressedUntil = null; upNoteSnooze(r); r.done = false; r.completedAt = null; r.updated = Date.now(); r.version = (r.version || 1) + 1; logChange(r.id, r.title); } });
-    save(); selectMode = false; selectedIds.clear(); liveBulkTime = null; bulkFolders = []; bulkBarExpanded = false; render();
-  }
-  function applyBulkSnoozeAbsolute(hour) {
-    const target = nextOccurrenceISO(hour);
-    reminders.forEach(r => { if (selectedIds.has(r.id)) { r.when = target; r.suppressedUntil = null; upNoteSnooze(r); r.done = false; r.completedAt = null; r.updated = Date.now(); r.version = (r.version || 1) + 1; logChange(r.id, r.title); } });
-    save(); selectMode = false; selectedIds.clear(); liveBulkTime = null; bulkFolders = []; bulkBarExpanded = false; render();
-  }
-  function applyBulkTime(iso) {
-    if (!iso) return;
-    reminders.forEach(r => { if (selectedIds.has(r.id)) { r.when = new Date(iso).toISOString(); r.suppressedUntil = null; upNoteSnooze(r); r.done = false; r.completedAt = null; r.updated = Date.now(); r.version = (r.version || 1) + 1; logChange(r.id, r.title); } });
-    save(); selectMode = false; selectedIds.clear(); liveBulkTime = null; bulkFolders = []; bulkBarExpanded = false; render();
   }
   function applyBulkFolders() {
     const pOff = upBeforePOff();
@@ -3593,7 +3312,7 @@
       r.when = timeEl.value ? new Date(timeEl.value).toISOString() : null;
       keepForcedIfSameTime(r, wasForced, oldWhen);
       if (alarmEditPriority) r.priority = alarmEditPriority;
-      if (alarmEditFolders) { const nf = alarmEditFolders.length ? alarmEditFolders : ['General']; markForNewPTags(r, r.folders, nf); r.folders = nf; }
+      if (alarmEditFolders) { const nf = alarmEditFolders.length ? alarmEditFolders : ['General']; r.folders = nf; }
       r.suppressedUntil = null;
       r.updated = Date.now(); r.version = (r.version || 1) + 1; logChange(r.id, r.title);
       upAfterPOff(pOff); save(); // also prunes the queue automatically if this is no longer due
@@ -3691,7 +3410,7 @@
     const rows = chosen.map(r => ({
       Title: r.title,
       Priority: r.priority || 3,
-      Due: r.when ? new Date(r.when).toLocaleString() : 'No time set',
+      Due: r.when ? isoToLocalInputValue(r.when).replace('T', ' ') : 'No time set',
       Folder: (r.folders && r.folders.length) ? r.folders.join(', ') : 'General',
       Status: r.done ? 'Checked' : 'Unchecked'
     }));
@@ -3895,11 +3614,9 @@
     });
     // During a folder popup run nothing from outside interrupts — not even
     // a beep. Anything that came due waits silently in the normal queue.
-    // Read this tab On: a PP that just fell due goes on top of the page on screen.
     { const np = newlyFiredReminders.filter(r => inFolder(r, 'PP') || inFolder(r, 'P'));
       if (np.length) {
         if (groupDueSeen && !silent) np.forEach(r => groupHiddenNew.add(r.id)); // shown after the 🔔 bar is tapped
-        readPageNewlyDue(np);
       }
       groupDueSeen = true; }
     if (newlyFired && !silent && !folderRun) {
@@ -3980,7 +3697,6 @@
   function groupPageStep(dir) {
     groupBuildPage(dir > 0 ? 'next' : 'back');
     groupUndo = null; groupEditId = null;
-    readPageLast = null; readPageJump = null; readPageResume = null; readPageRound = 1;
     render();
   }
   function setPopupStyle(style) {
@@ -3990,43 +3706,20 @@
     alarmEditing = false; alarmEditFolders = null;
     render();
   }
-  function groupDuePPandP() {
-    const byId = new Map(reminders.map(x => [x.id, x]));
-    return alarmQueue.filter(id => { const r = byId.get(id); return r && !r.trashed && !r.done && (inFolder(r, 'PP') || inFolder(r, 'P')); });
-  }
   function groupPoolFor(f) {
-    if (f === 'star' || f === 'voice') {
-      const own = groupOwnPoolFor(f), extra = groupDuePPandP().filter(id => !own.includes(id));
-      const byId = new Map(reminders.map(x => [x.id, x]));
-      return own.concat(extra).sort((a, b) => { const ra = byId.get(a), rb = byId.get(b);
-        return rankCmp(ra, rb) || (parseTime(ra.when) - parseTime(rb.when)); });
-    }
-    return groupOwnPoolFor(f);
-  }
-  function groupOwnPoolFor(f) {
-    if (f === 'star') {
-      // Due ⭐ reminders of any priority; follows the Popups setting like Read aloud.
-      return reminders.filter(r => r.starMark && !r.trashed && !r.done && r.when && isDue(r) && readModeAllows(r))
-        .sort((a, b) => rankCmp(a, b) || (parseTime(a.when) - parseTime(b.when)))
-        .map(r => r.id);
-    }
-    if (f === 'voice') {
-      // Follows the Popups setting like Read aloud (P / PP always shown).
-      return reminders.filter(r => r.readMark && !r.trashed && !r.done && r.when && isDue(r) && readModeAllows(r))
-        .sort((a, b) => rankCmp(a, b) || (parseTime(a.when) - parseTime(b.when)))
-        .map(r => r.id);
-    }
     if (['2p', '2', '3', '4', '5', 'any', 'fold'].includes(f)) return groupDueAllIds();
     return alarmQueue;
   }
   // Every due reminder (priorities 1-5) that isn't snoozed, checked or
   // filtered out by the Popups setting (All / Except Praveen / Only Praveen).
-  function groupDueAllIds() {
+  function groupDueAllIds() { return memoDraw('due', groupDueAllIdsRaw); }
+  function groupDueAllIdsRaw() {
     return reminders.filter(r => !r.trashed && r.when && isDue(r) && r.suppressedUntil !== r.when
       && !(r.done && (r.completedAt || 0) >= parseTime(r.when)) && readModeAllows(r)).map(r => r.id);
   }
   function groupPool() { return groupPoolFor(settings.groupFilter || 'all'); }
-  function groupEligibleIds() {
+  function groupEligibleIds() { return memoDraw('elig:' + settings.groupFilter, groupEligibleIdsRaw); }
+  function groupEligibleIdsRaw() {
     const byId = new Map(reminders.map(x => [x.id, x]));
     return groupPool().filter(id => byId.has(id) && groupFilterMatches(byId.get(id)));
   }
@@ -4068,7 +3761,7 @@
     const byId = new Map(reminders.map(x => [x.id, x]));
     let elig = groupEligibleIds().filter(id => byId.has(id));
     if (!includeHidden) { groupHiddenLive(); elig = elig.filter(id => !groupHiddenNew.has(id)); }
-    return elig.map(id => byId.get(id)).sort((a, b) => groupKeyCmp(groupKey(a), groupKey(b)));
+    return elig.map(id => { const r = byId.get(id); return [groupKey(r), r]; }).sort((a, b) => groupKeyCmp(a[0], b[0])).map(x => x[1]);
   }
   function groupSetPage(f, list) {
     const ids = list.slice(0, GROUP_SIZE).map(r => r.id);
@@ -4145,16 +3838,9 @@
     const what = [pp ? `${pp} new PP` : '', p ? `${p} new P` : ''].filter(Boolean).join(' + ');
     return `<button type="button" id="group-show-new" class="now-bar jump" style="width:100%; margin:8px 0 0; background:#FAEEDA; color:#633806; border-color:#BA7517; font-weight:700; justify-content:center;">&#128276; ${what} due &middot; tap to show</button>`;
   }
-  // "Switch to regular popup": this group's reminders in the normal
-  // priority order. Never builds a new group while walking it.
-  function groupRegularList() {
-    if (groupIds) groupIds = groupIds.filter(id => alarmQueue.includes(id));
-    const g = groupIds || [];
-    return alarmQueue.filter(id => g.includes(id));
-  }
   // Snapshot before any group action so "Previous" can put it all back.
   function groupSnapItem(r) {
-    return { id: r.id, when: r.when, upLevel: r.upLevel, upTaps: r.upTaps, upKey: r.upKey, suppressedUntil: r.suppressedUntil, done: r.done, completedAt: r.completedAt, priority: r.priority, folders: (r.folders || []).slice(), starMark: !!r.starMark, readMark: !!r.readMark, forceDueAt: r.forceDueAt || null, forceDueWhen: r.forceDueWhen || null };
+    return { id: r.id, when: r.when, upLevel: r.upLevel, upTaps: r.upTaps, upKey: r.upKey, suppressedUntil: r.suppressedUntil, done: r.done, completedAt: r.completedAt, priority: r.priority, folders: (r.folders || []).slice(), forceDueAt: r.forceDueAt || null, forceDueWhen: r.forceDueWhen || null };
   }
   function snapGroup(ids) {
     const byId = new Map(reminders.map(x => [x.id, x]));
@@ -4352,7 +4038,6 @@
       r.when = s.when; r.upLevel = s.upLevel; r.upTaps = s.upTaps; r.upKey = s.upKey; r.suppressedUntil = s.suppressedUntil;
       r.done = s.done; r.completedAt = s.completedAt;
       r.priority = s.priority; r.folders = s.folders.slice();
-      r.starMark = !!s.starMark; r.readMark = !!s.readMark;
       r.forceDueAt = s.forceDueAt || null; r.forceDueWhen = s.forceDueWhen || null;
       r.updated = Date.now(); r.version = (r.version || 1) + 1;
     });
@@ -4393,8 +4078,6 @@
             <span style="display:block; font-size:11.5px; color:var(--muted);">${forcedDue(r) ? 'Made due from folder &middot; set for ' : 'Was due '}${fmtTime(r.when)}${tagLine}</span>
             <span style="display:flex; gap:6px; margin-top:6px; flex-wrap:wrap;">
               ${upBtnHtml(r, 'group')}
-              ${readMarkBtnHtml(r)}
-              ${starMarkBtnHtml(r, false, true)}
               ${nowBtnHtml(r.id)}
               ${groupTagChip(r, 'PP')}
               ${groupTagChip(r, 'P')}
@@ -4492,7 +4175,7 @@
             ${badge}
           ${popupReadHtml(true)}
             
-            <p class="alarm-title" style="font-size:18px; font-weight:700; margin-top:14px;">${gfNow === 'voice' ? 'No &#128266; marked reminders are due' : gfNow === 'star' ? 'No &#11088; star reminders are due' : `Nothing in ${escapeHtml(groupTabLabel(gfNow))} right now`}</p>
+            <p class="alarm-title" style="font-size:18px; font-weight:700; margin-top:14px;">Nothing in ${escapeHtml(groupTabLabel(gfNow))} right now</p>
             <p class="alarm-time">${alarmQueue.length} other reminder${alarmQueue.length === 1 ? '' : 's'} due.</p>
             ${gfNow !== 'all' ? '<button class="alarm-done-btn" data-group-filter="all" style="margin-top:10px; width:100%;">Show All</button>' : ''}
             ${footer}
@@ -4501,7 +4184,7 @@
     }
     const byId = new Map(reminders.map(x => [x.id, x]));
     const after = matchingQueued - ids.length;
-    const rows = ids.map(id => byId.get(id)).filter(Boolean).map(r => groupRowHtml(r, gfNow)).join('');
+    const rows = ids.map(id => byId.get(id)).filter(Boolean).map(r => ['g' + r.id, groupRowHtml(r, gfNow)]);
     const eligTotal = groupEligibleIds().length;
     const pageStart = groupPageStart();
     const navBtn = 'border:1.5px solid var(--select); border-radius:16px; padding:6px 12px; font-size:12.5px; font-weight:700; cursor:pointer; font-family:inherit; white-space:nowrap;';
@@ -4519,11 +4202,11 @@
             <span style="font-size:12px; color:var(--muted);">Show in group</span>
             <span style="font-size:14px; font-weight:700;">Group &middot; ${ids.length}</span>
           </div>
-          ${badge}
-          ${popupReadHtml(true)}
+          ${piece('badge', `<div>${badge}</div>`)}
+          ${piece('read', `<div>${popupReadHtml(true)}</div>`)}
           ${pageNav}
           ${groupNewBarHtml()}
-          <div style="margin:10px 0 12px;">${rows}</div>
+          ${pieceList('rows', 'style="margin:10px 0 12px;"', rows)}
           <div style="display:flex; justify-content:center; margin:0 0 10px;"><button type="button" class="snooze-btn" data-group-down="*all*" style="padding:6px 16px;" title="Downgrade every reminder on this page by one step">&darr; 1 all ${ids.length}</button></div>
           <p class="snooze-label">Snooze all ${ids.length} for</p>
           <div class="snooze-grid" style="grid-template-columns:repeat(7, 1fr);">
@@ -4765,8 +4448,6 @@
   let condUndo = null, condUndoTimer = null;
   function condKeyOf(r) { return String(priorityKey(r.priority, r.folders)); }
   function condHas(r, k) {
-    if (k === 'star') return !!r.starMark;
-    if (k === 'read') return !!r.readMark;
     if (k === 'now') return isNow(r.id);
     return folderListOf(r.folders).includes(k);
   }
@@ -4843,7 +4524,7 @@
     condConfirm = false;
     if (!s.length) { render(); return; }
     const snap = {
-      items: s.map(r => ({ id: r.id, upLevel: r.upLevel, upTaps: r.upTaps, upKey: r.upKey, priority: r.priority, folders: (r.folders || []).slice(), starMark: !!r.starMark, readMark: !!r.readMark })),
+      items: s.map(r => ({ id: r.id, upLevel: r.upLevel, upTaps: r.upTaps, upKey: r.upKey, priority: r.priority, folders: (r.folders || []).slice() })),
       nowId: settings.nowId, nowUpdated: settings.nowUpdated, n: s.length
     };
     const now = Date.now();
@@ -4867,9 +4548,7 @@
       if (!fl.length) fl = ['General'];
       r.priority = pr;
       r.folders = fl;
-      markForNewPTags(r, before, fl);
-      if ('star' in chgK) r.starMark = chgK.star;
-      if ('read' in chgK) r.readMark = chgK.read;
+     
       r.updated = now; r.version = (r.version || 1) + 1;
       logChange(r.id, r.title);
     });
@@ -4899,7 +4578,6 @@
       if (!r) return;
       r.upLevel = it.upLevel; r.upTaps = it.upTaps; r.upKey = it.upKey;
       r.priority = it.priority; r.folders = it.folders.slice();
-      r.starMark = it.starMark; r.readMark = it.readMark;
       r.updated = now; r.version = (r.version || 1) + 1;
     });
     settings = Object.assign(cleanSettings(settings), { nowId: u.nowId, nowUpdated: now });
@@ -4988,13 +4666,97 @@
   let lastShownOrder = [];  // card order from the last unfrozen render
   let searchDebounce = null;
   let lastRenderAt = 0;
-  let lastRootHtml = null, lastSidebarHtml = null, lastPopKey = null;
+  let lastSidebarHtml = null, lastPopKey = null;
+  /* Fast redraw. The page is split into sections (top, main, pop), and the
+     cards / group rows inside them into keyed pieces. A redraw replaces only
+     the sections and pieces whose HTML changed, or that you just touched
+     (so ticks, typed text etc. are always put back to the saved state). */
+  const sections = {};          // name -> { el, html, nodes: Map key -> { el, h } }
+  let pieces = null;            // pieces of the section being built
+  let pieceLists = null;        // list name -> its piece keys, in order
+  const touchedSecs = new Set(), touchedNodes = new Set();
+  ['top', 'main', 'pop'].forEach(name => {
+    const el = document.createElement('div');
+    el.style.display = 'contents'; el.dataset.sec = name;
+    root.appendChild(el);
+    sections[name] = { el, html: null, nodes: new Map(), lists: new Map() };
+  });
+  function piece(key, html) {
+    if (!pieces) return html;
+    while (pieces.has(key)) key += '~'; // the same card twice (Changes page)
+    pieces.set(key, html);
+    return `<i data-slot="${key}"></i>`;
+  }
+  // A list of pieces: rows that come, go or move don't disturb the others.
+  function pieceList(name, attrs, items) { // items: [key, html]
+    if (!pieces) return `<div ${attrs}>${items.map(x => x[1]).join('')}</div>`;
+    const keys = items.map(([k, h]) => { while (pieces.has(k)) k += '~'; pieces.set(k, h); return k; });
+    pieceLists.set(name, keys);
+    return `<div ${attrs} data-piece-list="${name}"></div>`;
+  }
+  function parsePieces(list) {
+    const t = document.createElement('template');
+    t.innerHTML = list.map(h => h.trim()).join('');
+    return Array.from(t.content.children);
+  }
+  // Returns true when anything in the section was replaced.
+  function patchSection(name, build) {
+    pieces = new Map(); pieceLists = new Map();
+    let html, map, lists;
+    try { html = build(); } finally { map = pieces; lists = pieceLists; pieces = null; pieceLists = null; }
+    const sec = sections[name];
+    const all = touchedSecs.has(name) || sec.html !== html;
+    const need = [];
+    map.forEach((h, k) => { const o = sec.nodes.get(k); if (!o || o.h !== h || touchedNodes.has(o.el)) need.push(k); });
+    let moved = false;
+    lists.forEach((keys, n) => { const was = sec.lists.get(n); if (!was || was.length !== keys.length || keys.some((k, i) => k !== was[i])) moved = true; });
+    if (!all && !need.length && !moved) return false;
+    const fresh = need.length ? parsePieces(need.map(k => map.get(k))) : [];
+    const freshByKey = new Map(need.map((k, i) => [k, fresh[i]]));
+    const nodes = new Map();
+    map.forEach((h, k) => nodes.set(k, { el: freshByKey.get(k) || sec.nodes.get(k).el, h }));
+    if (all) {
+      sec.el.innerHTML = html;
+      sec.el.querySelectorAll('i[data-slot]').forEach(slot => slot.replaceWith(nodes.get(slot.dataset.slot).el));
+    } else need.forEach(k => { const o = sec.nodes.get(k); if (o) o.el.replaceWith(nodes.get(k).el); });
+    if (all || moved) lists.forEach((keys, n) => {
+      const box = sec.el.querySelector(`[data-piece-list="${n}"]`);
+      const keep = new Set(keys.map(k => nodes.get(k).el));
+      Array.from(box.children).forEach(c => { if (!keep.has(c)) c.remove(); });
+      let at = box.firstElementChild;
+      keys.forEach(k => { const el = nodes.get(k).el; if (el === at) at = at.nextElementSibling; else box.insertBefore(el, at); });
+    });
+    nodes.forEach(o => { o.el._piece = true; });
+    sec.html = html; sec.nodes = nodes; sec.lists = lists;
+    return true;
+  }
+  // The small status line changes often: swap just that piece.
+  function patchSyncLine() {
+    const o = sections.top.nodes.get('sync');
+    if (!o || !o.el.isConnected) return;
+    const h = renderSyncStatus();
+    if (h === o.h) return;
+    const el = parsePieces([h])[0];
+    el._piece = true; o.el.replaceWith(el); o.el = el; o.h = h;
+  }
+  // Results reused within one redraw only (due list, tab list).
+  let drawMemo = null;
+  function memoDraw(key, fn) {
+    if (!drawMemo) return fn();
+    if (!drawMemo.has(key)) drawMemo.set(key, fn());
+    return drawMemo.get(key);
+  }
+  let firstDraw = true; // the first screen draws a few cards, the rest follow at once
   // Identifies which popup is on screen, so its scroll is kept only while
   // it's the same one (a new group of 10 starts at the top).
-  // Anything you do yourself always redraws, exactly as before; only
-  // background ticks that change nothing are skipped.
+  // Whatever you touch is always redrawn; the rest only if it changed.
   ['click', 'input', 'change', 'keydown'].forEach(ev =>
-    document.addEventListener(ev, () => { lastRootHtml = null; }, true));
+    document.addEventListener(ev, e => {
+      for (let n = e.target; n && n !== root; n = n.parentNode) {
+        if (n._piece) { touchedNodes.add(n); return; }
+        if (n.dataset && n.dataset.sec) { touchedSecs.add(n.dataset.sec); return; }
+      }
+    }, true));
   function popupScrollKey() {
     if (alertsPaused || !document.querySelector('.alarm-overlay')) return null;
     if (folderRun) return 'f:' + folderRun.folder + ':' + (folderRun.ids[0] || '');
@@ -5015,6 +4777,40 @@
     // Skip this rebuild entirely; a render will run again once it closes.
     if (datetimePickerOpen) return;
     lastRenderAt = Date.now();
+    drawMemo = new Map();
+    try { drawPage(); } finally { drawMemo = null; }
+  }
+  let mainTimer = null, mainNow = false;
+  // The list (or Trash / Folders / Changes) under the header.
+  function drawMain() {
+    // Unchecked reminders first; checked ones in their own section below.
+    let active = sortList(reminders.filter(r => !r.done && matchesFilters(r) && passesDueState(r)));
+    let done = sortList(reminders.filter(r => r.done && matchesFilters(r) && passesDueState(r)));
+    // While any reminder is selected, keep cards where they are on screen —
+    // a change (tag, priority, snooze) would otherwise re-sort the list and
+    // make cards jump under your finger. The normal sort returns once the
+    // selection is cleared.
+    if (selectedIds.size > 0) {
+      if (!frozenOrder) frozenOrder = new Map(lastShownOrder.map((id, i) => [id, i]));
+      const keep = list => {
+        const pos = new Map(list.map((r, i) => [r.id, i]));
+        return list.slice().sort((a, b) => {
+          const fa = frozenOrder.has(a.id), fb = frozenOrder.has(b.id);
+          if (fa && fb) return frozenOrder.get(a.id) - frozenOrder.get(b.id);
+          if (fa !== fb) return fa ? -1 : 1; // anything new goes after the frozen cards
+          return pos.get(a.id) - pos.get(b.id);
+        });
+      };
+      active = keep(active); done = keep(done);
+    } else {
+      frozenOrder = null;
+      lastShownOrder = active.concat(done).map(r => r.id);
+    }
+    return patchSection('main', () => `
+      ${viewingTrash ? renderTrashView() : viewingFolders ? renderFoldersView() : viewingChangeHistory ? renderChangeHistoryView() : (!loaded ? '<div class="empty-state">Loading...</div>' : renderLists(active, done))}
+    `);
+  }
+  function drawPage() {
 
     // Remember how far an open popup is scrolled, so background redraws
     // (sync every few seconds, due check every 10 s) don't snap it back to
@@ -5079,35 +4875,12 @@
     const alarmEditTimeField = alarmEditing ? document.getElementById('alarm-edit-time') : null;
     liveAlarmEditTime = alarmEditTimeField ? alarmEditTimeField.value : null;
 
-    // Unchecked reminders first; checked ones in their own section below.
-    let active = sortList(reminders.filter(r => !r.done && matchesFilters(r) && passesDueState(r)));
-    let done = sortList(reminders.filter(r => r.done && matchesFilters(r) && passesDueState(r)));
-    // While any reminder is selected, keep cards where they are on screen —
-    // a change (tag, priority, snooze) would otherwise re-sort the list and
-    // make cards jump under your finger. The normal sort returns once the
-    // selection is cleared.
-    if (selectedIds.size > 0) {
-      if (!frozenOrder) frozenOrder = new Map(lastShownOrder.map((id, i) => [id, i]));
-      const keep = list => {
-        const pos = new Map(list.map((r, i) => [r.id, i]));
-        return list.slice().sort((a, b) => {
-          const fa = frozenOrder.has(a.id), fb = frozenOrder.has(b.id);
-          if (fa && fb) return frozenOrder.get(a.id) - frozenOrder.get(b.id);
-          if (fa !== fb) return fa ? -1 : 1; // anything new goes after the frozen cards
-          return pos.get(a.id) - pos.get(b.id);
-        });
-      };
-      active = keep(active); done = keep(done);
-    } else {
-      frozenOrder = null;
-      lastShownOrder = active.concat(done).map(r => r.id);
-    }
     const totalActiveCount = reminders.filter(r => !r.done && !r.trashed).length;
     const visibleCount = reminders.filter(r => !r.trashed).length;
     const trashCount = reminders.filter(r => r.trashed).length;
 
     groupKeptThisPass = false;
-    const rootHtml = `
+    const changedTop = patchSection('top', () => `
       <div class="brand-logo"><img src="${LOGO_URL}" alt="TLS Solutions" /></div>
       <div class="header">
         <h1>Reminders</h1>
@@ -5148,12 +4921,12 @@
       
 
       ${readAutoHintHtml()}
-      ${!viewingTrash && !viewingFolders && !viewingChangeHistory ? renderDashboardStats() + nowBarHtml(true) : ''}
-      ${!viewingFolders ? renderSyncStatus() : ''}
+      ${!viewingTrash && !viewingFolders && !viewingChangeHistory ? piece('stats', renderDashboardStats()) + nowBarHtml(true) : ''}
+      ${!viewingFolders ? piece('sync', renderSyncStatus()) : ''}
       ${showSettings ? renderSettings() : ''}
       ${selectMode && !viewingTrash && !viewingFolders && !viewingChangeHistory ? renderCondPanel() : ''}
 
-      ${viewingTrash ? renderTrashView() : (viewingFolders ? renderFoldersView() : (viewingChangeHistory ? renderChangeHistoryView() : (visibleCount ? `
+      ${!viewingTrash && !viewingFolders && !viewingChangeHistory && visibleCount ? `
       ${showSearchBar ? `
       <div class="search-bar">
         <input type="text" id="search-input" placeholder="Search reminders..." value="${escapeHtml(searchQuery)}" autofocus />
@@ -5176,10 +4949,9 @@
       <div class="sort-row">
         <span class="sort-label">Folder</span>
         ${renderFolderFilterPicker()}
-      </div>` : '')))}
-
-      ${(viewingTrash || viewingFolders || viewingChangeHistory) ? '' : (!loaded ? '<div class="empty-state">Loading...</div>' : renderLists(active, done))}
-
+      </div>` : ''}
+    `);
+    const changedPop = patchSection('pop', () => `
       ${selectedIds.size > 0 ? renderBulkBar() : ''}
       ${showAddPopup ? renderAddPopup(savedTitleValue, savedTimeValue) : ''}
       ${!alertsPaused && !editingId && !folderRunDone ? renderPopupArea() : ''}
@@ -5197,29 +4969,32 @@
       ${listOpenId ? renderListPopup() : ''}
       ${condConfirm ? renderCondConfirm() : ''}
       ${folderDueAsk ? renderFolderDueAsk() : ''}
-    `;
-
-    // Nothing on screen changed → leave the page alone entirely. Most
-    // background ticks change nothing, and rebuilding identical content
-    // is what made the screen flicker.
+    `);
+    // Behind an open popup the list can wait a moment, so the tap shows first.
+    const covered = !!sections.pop.el.querySelector('.alarm-overlay');
+    const mainWaits = covered && !mainNow && !pendingJumpId && !touchedSecs.has('main') && !Array.from(touchedNodes).some(n => sections.main.el.contains(n)) && !selectedIds.size;
+    clearTimeout(mainTimer);
+    let changedMain = false;
+    if (mainWaits) mainTimer = setTimeout(() => { mainNow = true; render(); }, firstDraw ? 30 : 250);
+    else { changedMain = drawMain(); mainNow = false; }
+    touchedSecs.clear(); touchedNodes.clear();
     if (!groupKeptThisPass) { groupPage = null; groupHiddenNew.clear(); } // popup closed: opens fresh next time
     const sidebarEl = document.getElementById('app-sidebar');
     const sidebarHtml = sidebarEl ? renderSidebar() : '';
-    if (rootHtml === lastRootHtml && sidebarHtml === lastSidebarHtml && root.childElementCount) {
-      lastPopKey = popupScrollKey();
-      return;
-    }
-    lastRootHtml = rootHtml; lastSidebarHtml = sidebarHtml;
-    root.innerHTML = rootHtml;
-    if (sidebarEl) sidebarEl.innerHTML = sidebarHtml;
+    const changedSide = sidebarHtml !== lastSidebarHtml;
+    if (changedSide && sidebarEl) sidebarEl.innerHTML = sidebarHtml;
+    lastSidebarHtml = sidebarHtml;
+    if (firstDraw && !mainWaits) setTimeout(() => { firstDraw = false; render(); }, 60);
+    // Nothing on screen changed: leave the page alone.
+    if (!changedTop && !changedMain && !changedPop && !changedSide && !pendingJumpId) { lastPopKey = popupScrollKey(); return; }
 
     wireEvents();
 
     // Same popup still open → put its scroll back where it was.
     const newPopKey = popupScrollKey();
-    if (newPopKey && newPopKey === savedPopKey) {
+    if (changedPop && newPopKey && newPopKey === savedPopKey) {
       const ov = document.querySelector('.alarm-overlay');
-      if (ov) {
+      if (ov && ov !== popOverlayBefore) {
         ov.scrollTop = savedPopScroll;
         const card = ov.querySelector('.alarm-card');
         if (card) card.scrollTop = savedPopCardScroll;
@@ -5293,6 +5068,7 @@
     desktopNav = view;
     viewingTrash = (view === 'trash');
     viewingFolders = (view === 'folders');
+    viewingChangeHistory = false;
     if (view === 'dashboard') { dateFilterMode = 'all'; priorityFilter = null; searchQuery = ''; showSettings = false; dueStateFilter = null; }
     else if (view === 'today') { dateFilterMode = 'today'; showSettings = false; dueStateFilter = null; }
     else if (view === 'unchecked') { dateFilterMode = 'all'; showSettings = false; dueStateFilter = 'unchecked'; }
@@ -5347,11 +5123,16 @@
     return true;
   }
 
-  let fingerprintCache = { rev: -1, value: '' };
+  let fingerprintCache = { rev: -1, value: '' }, fingerprintTimer = null;
   function computeSyncFingerprint() {
     if (fingerprintCache.rev === dataRevision) return fingerprintCache.value;
-    fingerprintCache = { rev: dataRevision, value: computeSyncFingerprintRaw() };
-    return fingerprintCache.value;
+    // Working the code out reads all the data, so it waits for a quiet moment.
+    clearTimeout(fingerprintTimer);
+    fingerprintTimer = setTimeout(() => {
+      fingerprintCache = { rev: dataRevision, value: computeSyncFingerprintRaw() };
+      patchSyncLine();
+    }, 700);
+    return fingerprintCache.value || '\u2026';
   }
   function computeSyncFingerprintRaw() {
     const sortedReminders = [...reminders].sort((a, b) => a.id.localeCompare(b.id));
@@ -5438,15 +5219,16 @@
       if (idx < 0) { const j = done.findIndex(r => r.id === pendingJumpId); if (j >= 0) idx = active.length + j; }
       if (idx >= listLimit) listLimit = Math.ceil((idx + 1) / LIST_PAGE) * LIST_PAGE;
     }
-    const shownActive = active.slice(0, listLimit);
-    const shownDone = done.slice(0, Math.max(0, listLimit - shownActive.length));
+    const limit = firstDraw ? Math.min(6, listLimit) : listLimit;
+    const shownActive = active.slice(0, limit);
+    const shownDone = done.slice(0, Math.max(0, limit - shownActive.length));
     let html = '';
-    if (shownActive.length) html += `<div class="reminder-list">${shownActive.map(renderItem).join('')}</div>`;
+    if (shownActive.length) html += pieceList('active', 'class="reminder-list"', shownActive.map(r => ['c' + r.id, renderItem(r)]));
     if (shownDone.length) {
-      html += `<p class="section-label">Checked &middot; ${done.length}</p><div class="reminder-list">${shownDone.map(renderItem).join('')}</div>`;
+      html += `<p class="section-label">Checked &middot; ${done.length}</p>` + pieceList('done', 'class="reminder-list"', shownDone.map(r => ['c' + r.id, renderItem(r)]));
     }
     const hidden = total - shownActive.length - shownDone.length;
-    if (hidden > 0) {
+    if (hidden > 0 && !firstDraw) {
       html += `<button class="add-trigger-btn" id="show-more-btn" style="margin-top:14px; background:var(--done-bg); color:var(--ink);">Show ${Math.min(LIST_PAGE, hidden)} more (${hidden} not shown)</button>`;
     }
     return html;
@@ -5519,8 +5301,6 @@
           ${!selectMode ? `
           <div class="quick-snooze-row">
             <span class="priority-label">Snooze</span>
-            ${readMarkBtnHtml(r)}
-            ${starMarkBtnHtml(r)}
             ${nowBtnHtml(r.id)}
             <button class="quick-snooze-btn" data-quick-snooze="${r.id}" data-minutes="5">5m</button>
             <button class="quick-snooze-btn" data-quick-snooze="${r.id}" data-minutes="15">15m</button>
@@ -5880,7 +5660,7 @@
           }
           return `
             <div class="reminder-folders" style="margin:0 0 -4px 2px;">Changed ${fmtSyncedTime(entry.at)}</div>
-            ${renderItem(r)}
+            ${piece('c' + r.id, renderItem(r))}
           `;
         }).join('')}
       </div>
@@ -6102,22 +5882,28 @@
     `;
   }
 
+  // Elements that stay on the page between redraws are wired only once.
+  function wireOn(el, ev, fn) {
+    const k = '_on_' + ev;
+    if (el[k]) return;
+    el[k] = true; el.addEventListener(ev, fn);
+  }
   function wireEvents() {
     const selectToggle = document.getElementById('select-toggle');
-    if (selectToggle) selectToggle.addEventListener('click', toggleSelectMode);
+    if (selectToggle) wireOn(selectToggle, 'click', toggleSelectMode);
     const selectAllBtn = document.getElementById('select-all-btn');
-    if (selectAllBtn) selectAllBtn.addEventListener('click', selectAllVisible);
+    if (selectAllBtn) wireOn(selectAllBtn, 'click', selectAllVisible);
     const deselectAllBtn = document.getElementById('deselect-all-btn');
-    if (deselectAllBtn) deselectAllBtn.addEventListener('click', deselectAllAndReset);
+    if (deselectAllBtn) wireOn(deselectAllBtn, 'click', deselectAllAndReset);
 
     const settingsToggle = document.getElementById('settings-toggle');
-    if (settingsToggle) settingsToggle.addEventListener('click', () => { showSettings = !showSettings; render(); });
+    if (settingsToggle) wireOn(settingsToggle, 'click', () => { showSettings = !showSettings; render(); });
 
     const alertsToggle = document.getElementById('alerts-toggle');
-    if (alertsToggle) alertsToggle.addEventListener('click', togglePauseAlerts);
+    if (alertsToggle) wireOn(alertsToggle, 'click', togglePauseAlerts);
 
     const searchToggleBtn = document.getElementById('search-toggle-btn');
-    if (searchToggleBtn) searchToggleBtn.addEventListener('click', () => {
+    if (searchToggleBtn) wireOn(searchToggleBtn, 'click', () => {
       const wasOpen = showSearchBar;
       deselectAllAndReset(); // always resets filters and closes the bar
       if (!wasOpen) {
@@ -6130,26 +5916,22 @@
       // more to do.
     });
     const pauseAlertsBtn = document.getElementById('pause-alerts-btn');
-    if (pauseAlertsBtn) pauseAlertsBtn.addEventListener('click', togglePauseAlerts);
+    if (pauseAlertsBtn) wireOn(pauseAlertsBtn, 'click', togglePauseAlerts);
     const alarmPreviousBtn = document.getElementById('alarm-previous-btn');
-    if (alarmPreviousBtn) alarmPreviousBtn.addEventListener('click', undoLastAlarmAction);
+    if (alarmPreviousBtn) wireOn(alarmPreviousBtn, 'click', undoLastAlarmAction);
 
     const addTriggerBtn = document.getElementById('add-trigger-btn');
-    if (addTriggerBtn) addTriggerBtn.addEventListener('click', () => {
+    if (addTriggerBtn) wireOn(addTriggerBtn, 'click', () => {
       if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission();
       openAddPopup();
     });
-    const addReadMarkBtn = document.getElementById('add-read-mark');
-    if (addReadMarkBtn) addReadMarkBtn.addEventListener('click', () => { addReadMark = !addReadMark; render(); });
-    const addStarMarkBtn = document.getElementById('add-star-mark');
-    if (addStarMarkBtn) addStarMarkBtn.addEventListener('click', () => { addStarMark = !addStarMark; if (addStarMark) addReadMark = true; render(); });
     const addSubmitBtn = document.getElementById('add-submit-btn');
-    if (addSubmitBtn) addSubmitBtn.addEventListener('click', submitAddPopup);
+    if (addSubmitBtn) wireOn(addSubmitBtn, 'click', submitAddPopup);
     const addCancelBtn = document.getElementById('add-cancel-btn');
-    if (addCancelBtn) addCancelBtn.addEventListener('click', closeAddPopup);
+    if (addCancelBtn) wireOn(addCancelBtn, 'click', closeAddPopup);
     const addPopupTitle = document.getElementById('add-popup-title');
-    if (addPopupTitle) addPopupTitle.addEventListener('keydown', e => { if (e.key === 'Enter') submitAddPopup(); });
-    document.querySelectorAll('[data-save-edit]').forEach(el => el.addEventListener('click', () => {
+    if (addPopupTitle) wireOn(addPopupTitle, 'keydown', e => { if (e.key === 'Enter') submitAddPopup(); });
+    document.querySelectorAll('[data-save-edit]').forEach(el => wireOn(el, 'click', () => {
       const id = el.dataset.saveEdit;
       const titleEl = document.getElementById('edit-title-' + id);
       const timeEl = document.getElementById('edit-time-' + id);
@@ -6157,28 +5939,28 @@
     }));
 
     const bulkCancel = document.getElementById('bulk-cancel');
-    if (bulkCancel) bulkCancel.addEventListener('click', () => { selectedIds.clear(); liveBulkTime = null; bulkFolders = []; bulkBarExpanded = false; render(); });
+    if (bulkCancel) wireOn(bulkCancel, 'click', () => { selectedIds.clear(); liveBulkTime = null; bulkFolders = []; bulkBarExpanded = false; render(); });
     const bulkExpand = document.getElementById('bulk-expand');
-    if (bulkExpand) bulkExpand.addEventListener('click', () => { bulkBarExpanded = true; render(); });
+    if (bulkExpand) wireOn(bulkExpand, 'click', () => { bulkBarExpanded = true; render(); });
     const bulkCollapse = document.getElementById('bulk-collapse');
-    if (bulkCollapse) bulkCollapse.addEventListener('click', () => { bulkBarExpanded = false; render(); });
+    if (bulkCollapse) wireOn(bulkCollapse, 'click', () => { bulkBarExpanded = false; render(); });
     const bulkApplyFoldersBtn = document.getElementById('bulk-apply-folders-btn');
-    if (bulkApplyFoldersBtn) bulkApplyFoldersBtn.addEventListener('click', applyBulkFolders);
+    if (bulkApplyFoldersBtn) wireOn(bulkApplyFoldersBtn, 'click', applyBulkFolders);
     const bulkDelete = document.getElementById('bulk-delete');
-    if (bulkDelete) bulkDelete.addEventListener('click', deleteBulk);
+    if (bulkDelete) wireOn(bulkDelete, 'click', deleteBulk);
     const confirmDeleteBtn = document.getElementById('confirm-delete-btn');
-    if (confirmDeleteBtn) confirmDeleteBtn.addEventListener('click', confirmDelete);
+    if (confirmDeleteBtn) wireOn(confirmDeleteBtn, 'click', confirmDelete);
     const cancelDeleteBtn = document.getElementById('cancel-delete-btn');
-    if (cancelDeleteBtn) cancelDeleteBtn.addEventListener('click', cancelDelete);
+    if (cancelDeleteBtn) wireOn(cancelDeleteBtn, 'click', cancelDelete);
     const trashToggleBtn = document.getElementById('trash-toggle-btn');
-    if (trashToggleBtn) trashToggleBtn.addEventListener('click', toggleViewTrash);
+    if (trashToggleBtn) wireOn(trashToggleBtn, 'click', toggleViewTrash);
     const foldersToggleBtn = document.getElementById('folders-toggle-btn');
-    if (foldersToggleBtn) foldersToggleBtn.addEventListener('click', toggleViewFolders);
+    if (foldersToggleBtn) wireOn(foldersToggleBtn, 'click', toggleViewFolders);
     const importExcelBtn = document.getElementById('import-excel-btn');
     const importExcelInput = document.getElementById('import-excel-input');
     if (importExcelBtn && importExcelInput) {
-      importExcelBtn.addEventListener('click', () => importExcelInput.click());
-      importExcelInput.addEventListener('change', () => {
+      wireOn(importExcelBtn, 'click', () => importExcelInput.click());
+      wireOn(importExcelInput, 'change', () => {
         if (importExcelInput.files && importExcelInput.files[0]) {
           importFromExcel(importExcelInput.files[0]);
         }
@@ -6186,78 +5968,78 @@
       });
     }
     const changeHistoryToggleBtn = document.getElementById('change-history-toggle-btn');
-    if (changeHistoryToggleBtn) changeHistoryToggleBtn.addEventListener('click', toggleViewChangeHistory);
+    if (changeHistoryToggleBtn) wireOn(changeHistoryToggleBtn, 'click', toggleViewChangeHistory);
     const praveenFolderToggleBtn = document.getElementById('praveen-folder-toggle-btn');
-    if (praveenFolderToggleBtn) praveenFolderToggleBtn.addEventListener('click', togglePraveenButton);
+    if (praveenFolderToggleBtn) wireOn(praveenFolderToggleBtn, 'click', togglePraveenButton);
     const sidebarPraveenToggle = document.getElementById('sidebar-praveen-toggle');
-    if (sidebarPraveenToggle) sidebarPraveenToggle.addEventListener('click', togglePraveenButton);
+    if (sidebarPraveenToggle) wireOn(sidebarPraveenToggle, 'click', togglePraveenButton);
     const pBothToggleBtn = document.getElementById('p-both-toggle-btn');
-    if (pBothToggleBtn) pBothToggleBtn.addEventListener('click', togglePBothButton);
+    if (pBothToggleBtn) wireOn(pBothToggleBtn, 'click', togglePBothButton);
     const ppToggleBtn = document.getElementById('pp-toggle-btn');
-    if (ppToggleBtn) ppToggleBtn.addEventListener('click', togglePPButton);
+    if (ppToggleBtn) wireOn(ppToggleBtn, 'click', togglePPButton);
     const createFolderBtn = document.getElementById('create-folder-btn');
     const newFolderInput = document.getElementById('new-folder-input');
     if (createFolderBtn && newFolderInput) {
-      createFolderBtn.addEventListener('click', () => { createFolder(newFolderInput.value); });
-      newFolderInput.addEventListener('input', () => { newFolderDraft = newFolderInput.value; });
-      newFolderInput.addEventListener('keydown', e => { if (e.key === 'Enter') createFolder(newFolderInput.value); });
+      wireOn(createFolderBtn, 'click', () => { createFolder(newFolderInput.value); });
+      wireOn(newFolderInput, 'input', () => { newFolderDraft = newFolderInput.value; });
+      wireOn(newFolderInput, 'keydown', e => { if (e.key === 'Enter') createFolder(newFolderInput.value); });
     }
     const cancelRenameFolderBtn = document.getElementById('cancel-rename-folder-btn');
-    if (cancelRenameFolderBtn) cancelRenameFolderBtn.addEventListener('click', cancelEditFolder);
-    document.querySelectorAll('[data-save-rename-folder]').forEach(el => el.addEventListener('click', () => {
+    if (cancelRenameFolderBtn) wireOn(cancelRenameFolderBtn, 'click', cancelEditFolder);
+    document.querySelectorAll('[data-save-rename-folder]').forEach(el => wireOn(el, 'click', () => {
       const input = document.getElementById('rename-folder-input');
       renameFolder(el.dataset.saveRenameFolder, input ? input.value : '');
     }));
     const confirmDeleteFolderBtn = document.getElementById('confirm-delete-folder-btn');
-    if (confirmDeleteFolderBtn) confirmDeleteFolderBtn.addEventListener('click', confirmDeleteFolder);
+    if (confirmDeleteFolderBtn) wireOn(confirmDeleteFolderBtn, 'click', confirmDeleteFolder);
     const cancelDeleteFolderBtn = document.getElementById('cancel-delete-folder-btn');
-    if (cancelDeleteFolderBtn) cancelDeleteFolderBtn.addEventListener('click', cancelDeleteFolder);
+    if (cancelDeleteFolderBtn) wireOn(cancelDeleteFolderBtn, 'click', cancelDeleteFolder);
     const trashSelectToggle = document.getElementById('trash-select-toggle');
-    if (trashSelectToggle) trashSelectToggle.addEventListener('click', toggleTrashSelectMode);
+    if (trashSelectToggle) wireOn(trashSelectToggle, 'click', toggleTrashSelectMode);
     const trashSelectAllBtn = document.getElementById('trash-select-all-btn');
-    if (trashSelectAllBtn) trashSelectAllBtn.addEventListener('click', selectAllTrash);
+    if (trashSelectAllBtn) wireOn(trashSelectAllBtn, 'click', selectAllTrash);
     const trashRestoreSelectedBtn = document.getElementById('trash-restore-selected-btn');
-    if (trashRestoreSelectedBtn) trashRestoreSelectedBtn.addEventListener('click', restoreSelectedFromTrash);
+    if (trashRestoreSelectedBtn) wireOn(trashRestoreSelectedBtn, 'click', restoreSelectedFromTrash);
     const trashDeleteSelectedBtn = document.getElementById('trash-delete-selected-btn');
-    if (trashDeleteSelectedBtn) trashDeleteSelectedBtn.addEventListener('click', requestDeleteSelectedForever);
+    if (trashDeleteSelectedBtn) wireOn(trashDeleteSelectedBtn, 'click', requestDeleteSelectedForever);
     const confirmTrashDeleteBtn = document.getElementById('confirm-trash-delete-btn');
-    if (confirmTrashDeleteBtn) confirmTrashDeleteBtn.addEventListener('click', confirmDeleteForever);
+    if (confirmTrashDeleteBtn) wireOn(confirmTrashDeleteBtn, 'click', confirmDeleteForever);
     const cancelTrashDeleteBtn = document.getElementById('cancel-trash-delete-btn');
-    if (cancelTrashDeleteBtn) cancelTrashDeleteBtn.addEventListener('click', cancelDeleteForever);
+    if (cancelTrashDeleteBtn) wireOn(cancelTrashDeleteBtn, 'click', cancelDeleteForever);
     const confirmPriorityBtn = document.getElementById('confirm-priority-btn');
-    if (confirmPriorityBtn) confirmPriorityBtn.addEventListener('click', confirmPriorityChange);
+    if (confirmPriorityBtn) wireOn(confirmPriorityBtn, 'click', confirmPriorityChange);
     const cancelPriorityBtn = document.getElementById('cancel-priority-btn');
-    if (cancelPriorityBtn) cancelPriorityBtn.addEventListener('click', cancelPriorityChange);
+    if (cancelPriorityBtn) wireOn(cancelPriorityBtn, 'click', cancelPriorityChange);
     const confirmBulkPriorityBtn = document.getElementById('confirm-bulk-priority-btn');
-    if (confirmBulkPriorityBtn) confirmBulkPriorityBtn.addEventListener('click', confirmBulkPriority);
+    if (confirmBulkPriorityBtn) wireOn(confirmBulkPriorityBtn, 'click', confirmBulkPriority);
     const cancelBulkPriorityBtn = document.getElementById('cancel-bulk-priority-btn');
-    if (cancelBulkPriorityBtn) cancelBulkPriorityBtn.addEventListener('click', cancelBulkPriority);
+    if (cancelBulkPriorityBtn) wireOn(cancelBulkPriorityBtn, 'click', cancelBulkPriority);
     const confirmBulkFolderBtn = document.getElementById('confirm-bulk-folder-btn');
-    if (confirmBulkFolderBtn) confirmBulkFolderBtn.addEventListener('click', confirmBulkFolder);
+    if (confirmBulkFolderBtn) wireOn(confirmBulkFolderBtn, 'click', confirmBulkFolder);
     const cancelBulkFolderBtn = document.getElementById('cancel-bulk-folder-btn');
-    if (cancelBulkFolderBtn) cancelBulkFolderBtn.addEventListener('click', cancelBulkFolder);
+    if (cancelBulkFolderBtn) wireOn(cancelBulkFolderBtn, 'click', cancelBulkFolder);
     const confirmBulkSnoozeBtn = document.getElementById('confirm-bulk-snooze-btn');
-    if (confirmBulkSnoozeBtn) confirmBulkSnoozeBtn.addEventListener('click', confirmBulkSnooze);
+    if (confirmBulkSnoozeBtn) wireOn(confirmBulkSnoozeBtn, 'click', confirmBulkSnooze);
     const cancelBulkSnoozeBtn = document.getElementById('cancel-bulk-snooze-btn');
-    if (cancelBulkSnoozeBtn) cancelBulkSnoozeBtn.addEventListener('click', cancelBulkSnooze);
+    if (cancelBulkSnoozeBtn) wireOn(cancelBulkSnoozeBtn, 'click', cancelBulkSnooze);
     const bulkExport = document.getElementById('bulk-export');
-    if (bulkExport) bulkExport.addEventListener('click', exportSelectedToExcel);
+    if (bulkExport) wireOn(bulkExport, 'click', exportSelectedToExcel);
     const bulkApply = document.getElementById('bulk-apply');
     const bulkTime = document.getElementById('bulk-time');
-    if (bulkApply) bulkApply.addEventListener('click', () => { if (bulkTime.value) requestBulkSnooze([...selectedIds], new Date(bulkTime.value).toISOString(), 'Custom time'); });
+    if (bulkApply) wireOn(bulkApply, 'click', () => { if (bulkTime.value) requestBulkSnooze([...selectedIds], new Date(bulkTime.value).toISOString(), 'Custom time'); });
 
     const alarmDelete = document.getElementById('alarm-delete');
-    if (alarmDelete) alarmDelete.addEventListener('click', () => deleteFromAlarm(alarmDelete.dataset.alarmId));
+    if (alarmDelete) wireOn(alarmDelete, 'click', () => deleteFromAlarm(alarmDelete.dataset.alarmId));
     const alarmEdit = document.getElementById('alarm-edit');
-    if (alarmEdit) alarmEdit.addEventListener('click', () => editFromAlarm(alarmEdit.dataset.alarmId));
+    if (alarmEdit) wireOn(alarmEdit, 'click', () => editFromAlarm(alarmEdit.dataset.alarmId));
 
     const alarmEditSave = document.getElementById('alarm-edit-save');
-    if (alarmEditSave) alarmEditSave.addEventListener('click', saveAlarmEdit);
+    if (alarmEditSave) wireOn(alarmEditSave, 'click', saveAlarmEdit);
     const alarmEditCancel = document.getElementById('alarm-edit-cancel');
-    if (alarmEditCancel) alarmEditCancel.addEventListener('click', cancelAlarmEdit);
+    if (alarmEditCancel) wireOn(alarmEditCancel, 'click', cancelAlarmEdit);
 
     const saveClientIdBtn = document.getElementById('save-client-id');
-    if (saveClientIdBtn) saveClientIdBtn.addEventListener('click', () => {
+    if (saveClientIdBtn) wireOn(saveClientIdBtn, 'click', () => {
       const val = document.getElementById('client-id-input').value.trim();
       const urlVal = document.getElementById('apps-script-url-input').value.trim();
       const secretVal = document.getElementById('apps-script-secret-input').value.trim();
@@ -6271,44 +6053,44 @@
       render();
     });
     const connectBtn = document.getElementById('connect-drive');
-    if (connectBtn) connectBtn.addEventListener('click', connectDrive);
+    if (connectBtn) wireOn(connectBtn, 'click', connectDrive);
     const disconnectBtn = document.getElementById('disconnect-drive');
-    if (disconnectBtn) disconnectBtn.addEventListener('click', disconnectDrive);
+    if (disconnectBtn) wireOn(disconnectBtn, 'click', disconnectDrive);
     const syncNowBtn = document.getElementById('sync-now');
-    if (syncNowBtn) syncNowBtn.addEventListener('click', pushToDrive);
+    if (syncNowBtn) wireOn(syncNowBtn, 'click', pushToDrive);
     const saveNameBtn = document.getElementById('save-name-btn');
-    if (saveNameBtn) saveNameBtn.addEventListener('click', () => {
+    if (saveNameBtn) wireOn(saveNameBtn, 'click', () => {
       userName = document.getElementById('user-name-input').value.trim();
       localStorage.setItem('reminders_user_name', userName);
       render();
     });
     const downloadBackupBtn = document.getElementById('download-backup');
-    if (downloadBackupBtn) downloadBackupBtn.addEventListener('click', downloadBackup);
+    if (downloadBackupBtn) wireOn(downloadBackupBtn, 'click', downloadBackup);
     const restoreBackupBtn = document.getElementById('restore-backup-btn');
     const restoreBackupInput = document.getElementById('restore-backup-input');
     if (restoreBackupBtn && restoreBackupInput) {
-      restoreBackupBtn.addEventListener('click', () => restoreBackupInput.click());
-      restoreBackupInput.addEventListener('change', () => {
+      wireOn(restoreBackupBtn, 'click', () => restoreBackupInput.click());
+      wireOn(restoreBackupInput, 'change', () => {
         if (restoreBackupInput.files[0]) restoreBackup(restoreBackupInput.files[0]);
       });
     }
 
     const searchInput = document.getElementById('search-input');
     if (searchInput) {
-      searchInput.addEventListener('input', () => { searchQuery = searchInput.value; clearTimeout(searchDebounce); searchDebounce = setTimeout(render, 200); });
+      wireOn(searchInput, 'input', () => { searchQuery = searchInput.value; clearTimeout(searchDebounce); searchDebounce = setTimeout(render, 200); });
     }
     document.querySelectorAll('[data-filter-priority]').forEach(el => {
-      el.addEventListener('click', () => togglePriorityFilter(parsePriorityChoice(el.dataset.filterPriority)));
+      wireOn(el, 'click', () => togglePriorityFilter(parsePriorityChoice(el.dataset.filterPriority)));
     });
     document.querySelectorAll('[data-sort]').forEach(el => {
-      el.addEventListener('click', () => {
+      wireOn(el, 'click', () => {
         // Due time: first tap = oldest first; each further tap flips the order.
         if (el.dataset.sort === 'due') dueNewestFirst = sortMode === 'due' ? !dueNewestFirst : false;
         sortMode = el.dataset.sort; render();
       });
     });
     document.querySelectorAll('[data-date-filter]').forEach(el => {
-      el.addEventListener('click', () => setDateFilterMode(el.dataset.dateFilter));
+      wireOn(el, 'click', () => setDateFilterMode(el.dataset.dateFilter));
     });
   }
 
@@ -6320,22 +6102,15 @@
   document.addEventListener('change', e => { if (e.target && e.target.id === 'tts-voice-select') setTtsVoice(e.target.value); });
   document.addEventListener('change', e => { if (e.target && e.target.id === 'read-repeat-select') setReadRepeat(e.target.value); });
   delegate('#read-toggle-btn', () => { readPanelOpen = !readPanelOpen; render(); });
-  delegate('[data-read-mark]', el => toggleReadMark(el.dataset.readMark));
-  delegate('[data-star-mark]', el => toggleStarMark(el.dataset.starMark));
-  delegate('[data-group-star-mark]', el => toggleStarMark(el.dataset.groupStarMark, true));
-  delegate('[data-read-only-marked]', el => setReadOnlyMarked(el.dataset.readOnlyMarked === '1'));
-  delegate('[data-read-pick]', el => toggleReadPick(el.dataset.readPick));
   delegate('[data-read-speed]', el => setReadSpeed(parseFloat(el.dataset.readSpeed)));
   delegate('#read-go-btn', () => { if (readIsOn()) readManualStop(); else readAloudStart(); });
   delegate('[data-read-engine]', el => setReadEngine(el.dataset.readEngine));
   delegate('#tts-key-save', () => saveTtsKey());
   delegate('#tts-test-btn', () => testTtsVoice());
-  delegate('#read-stop-btn', () => readManualStop());
   delegate('[data-read-auto]', el => setReadAuto(el.dataset.readAuto === '1'));
-  delegate('#read-reset-btn', () => { if (readTabMode) readTabStartOver(); readStartOver(); });
-  delegate('[data-read-tab]', el => setReadTabMode(el.dataset.readTab === '1'));
+  delegate('#read-reset-btn', () => readStartOver());
   delegate('[data-read-tab-pick]', el => setGroupFilter(el.dataset.readTabPick));
-  delegate('[data-read-tab-reset]', () => { readTabStartOver(); readStartOver(); });
+  delegate('[data-read-tab-reset]', () => readStartOver());
   delegate('[data-up]', el => upTap(el.dataset.up, el.dataset.upSrc));
   delegate('[data-now-set]', el => setNow(el.dataset.nowSet));
   delegate('[data-now-jump]', el => jumpToNow(el.dataset.nowJump));
@@ -6416,10 +6191,6 @@
   delegate('[data-group-snooze]', el => snoozeGroup(parseInt(el.dataset.groupSnooze, 10)));
   delegate('#group-undo-btn', undoGroupAction);
   delegate('#group-show-new', () => groupShowNew());
-  delegate('[data-unmark-ask]', el => { const k = el.dataset.unmarkAsk; if (!unmarkCount(k)) return; unmarkAsk = k; unmarkUndo = null; render(); });
-  delegate('[data-unmark-yes]', () => { if (unmarkAsk) unmarkAll(unmarkAsk); });
-  delegate('[data-unmark-cancel]', () => { unmarkAsk = null; render(); });
-  delegate('[data-unmark-undo]', () => unmarkUndoNow());
   delegate('#exit-folder-run-btn', () => endFolderRun(false));
   delegate('#folder-run-done-close', () => { folderRunDone = null; render(); });
   delegate('#folder-run-resume-btn', () => { const name = folderRunPausedAsk; folderRunPausedAsk = null; alertsPaused = false; folderRunNote = ''; startFolderRun(name); });
